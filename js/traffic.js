@@ -234,7 +234,11 @@
 			const route = this.route, st = route.stations, dir = tr.dir;
 			const front = tr.s;
 			// koniec trasy: w kierunku gracza – przed ostatnią stacją (zjazd na inny tor), z przeciwka – za początkiem
-			if (dir > 0 ? front > st[st.length - 1].platformStart - 60 : front < -200) { tr.gone = true; tr.active = false; return; }
+			if (dir > 0 ? front > st[st.length - 1].platformStart - 60 : front < -200) {
+				// z przeciwka: znika dopiero, gdy gracz odjechał dalej niż SPAWN_HIDE (dawniej na jego oczach, gdy stał na pierwszej stacji)
+				if (dir < 0 && sim && sim.st.pos - sim.L < front + SPAWN_HIDE) { tr.v = 0; return; }
+				tr.gone = true; tr.active = false; return;
+			}
 			const b = tr.dec;
 			const brakeTo = (vt, d) => Math.sqrt(vt * vt + 2 * b * Math.max(0, d));
 			const look = Math.min(route.length, Math.max(0, front));

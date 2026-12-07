@@ -4361,6 +4361,19 @@ import * as THREE from 'three';
 			if (sb < sa) pts.reverse();
 			for (const q of pts) if (!out.length || out[out.length - 1][2] !== q[2]) out.push(q);
 		}
+		/* tor zaczyna się (kończy) na rozjeździe: podwieszenie też na słupie przed ostrzem, nad torem zasadniczym –
+		   przewód toru zwrotnego idzie nad rozjazdem i krzyżuje się z przewodem toru zasadniczego */
+		const n = row.length, atSw = (s, d) => [-1, 0, 1].some((k) => (e.swByChunk.get(Math.floor(s / C) + k) || []).some((w) => Math.hypot(w[0] - s, w[1] - d) < 6)); // środek rozjazdu krzyżowego do ok. 5 m od końca toru
+		for (const [sE, dE, sN, first] of [[row[1], row[2], row[3], true], [row[n - 2], row[n - 1], row[n - 4], false]]) {
+			const nb = first ? out[0] : out[out.length - 1];
+			// tylko tor odbiegający w bok (przy sąsiednim słupie ponad 0,3 m od ostrza) – nie styk odcinków toru na wprost
+			if (n < 5 || !nb || Math.abs(nb[1] - dE) < 0.3 || !atSw(sE, dE)) continue;
+			const p = sN > sE ? firstPole(sE) - 1 : firstPole(sE + 1e-6); // słup za końcem toru (od strony rozjazdu)
+			if (p < 0 || p >= poles.length || Math.abs(poles[p] - sE) > 80 || p === nb[2]) continue;
+			const q = [poles[p], dE, p, first ? 0 : (n - 3) / 2 - 1, 1]; // 1 – podwieszenie dołożone (rurka ślizgowa w przęśle)
+			if (first) out.unshift(q);
+			else out.push(q);
+		}
 		e.wireSup.set(i, out);
 		return out;
 	};
@@ -4397,7 +4410,11 @@ import * as THREE from 'three';
 		tube.userData.shared = true;
 		const ins = [{ geo: new T.CylinderGeometry(0.28, 0.28, 1, 8).rotateZ(Math.PI / 2), color: W1 }];
 		for (let k = 0; k < 6; k++) ins.push({ geo: new T.CylinderGeometry(0.5, 0.5, 0.07, 12).rotateZ(Math.PI / 2).translate(-0.36 + k * 0.144, 0, 0), color: W1 });
-		catGeo = { lattice: lattice(10, 0.007), beam: lattice(26, 0.0035), tube, insul: merge(ins) };
+		// słup betonowy wirowany (szlak): stożek zwężony ku górze
+		// izolator kompozytowy (szlak): cieńszy rdzeń, więcej cienkich kloszy
+		const insC = [{ geo: new T.CylinderGeometry(0.2, 0.2, 1, 8).rotateZ(Math.PI / 2), color: W1 }];
+		for (let k = 0; k < 9; k++) insC.push({ geo: new T.CylinderGeometry(0.46, 0.46, 0.04, 12).rotateZ(Math.PI / 2).translate(-0.4 + k * 0.1, 0, 0), color: W1 });
+		catGeo = { lattice: lattice(10, 0.007), beam: lattice(26, 0.0035), tube, insul: merge(ins), insulC: merge(insC), conc: new T.CylinderGeometry(0.12, 0.19, 1, 10) };
 		return catGeo;
 	}
 
@@ -4452,8 +4469,38 @@ import * as THREE from 'three';
 		const r = this.route, e = this.env, poles = this.envPoles();
 		const lines = [], ribbon = [];
 		const P = (s, d, y) => { R.sidePoint(r, s, d, tp); return [tp.x, y, tp.z]; };
+		/* WebGPU: przewody jako rurki o 6 ścianach i prawdziwym promieniu (jezdny 6 mm, lina nośna 7 mm, wieszaki 3 mm),
+		   z daleka nie cieńsze niż ok. 1 piksel (wireMat – railHooks, aRail: kierunek na zewnątrz rurki); dawniej linia
+		   1 piksel + dwa skrzyżowane pasy 5–6 cm – z bliska płaskie, z daleka grube, czarne i migoczące. WebGL – jak dawniej */
+		const tubes = NS.gpu ? { cu: { p: [], n: [], c: [] }, st: { p: [], n: [] } } : null;
+		// jezdny: spód wytarty przez pantografy (jasna miedź), reszta – ciemna patyna (kolor w wierzchołkach)
+		const cuDark = new T.Color('#4a3e35'), cuWorn = new T.Color('#b48a66');
+		const wire = (dst, a, b, rad) => {
+			let tx = b[0] - a[0], ty = b[1] - a[1], tz = b[2] - a[2];
+			const L = Math.hypot(tx, ty, tz) || 1;
+			tx /= L; ty /= L; tz /= L;
+			let ux = -tz, uy = 0, uz = tx;
+			if (Math.hypot(ux, uz) < 0.1) { ux = 0; uy = tz; uz = -ty; } // pionowo (wieszak) – oś x
+			const ul = Math.hypot(ux, uy, uz);
+			ux /= ul; uy /= ul; uz /= ul;
+			const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+			const N = [];
+			for (let k = 0; k < 6; k++) { const c = Math.cos((k * Math.PI) / 3), s = Math.sin((k * Math.PI) / 3); N.push([ux * c + vx * s, uy * c + vy * s, uz * c + vz * s]); }
+			const V = (o, n) => [o[0] + n[0] * rad, o[1] + n[1] * rad, o[2] + n[2] * rad];
+			const col = (n) => { const c = n[1] < -0.5 ? cuWorn : cuDark; dst.c.push(c.r, c.g, c.b); };
+			const tri = (p1, n1, p2, n2, p3, n3) => { dst.p.push(...p1, ...p2, ...p3); dst.n.push(...n1, ...n2, ...n3); if (dst.c) { col(n1); col(n2); col(n3); } };
+			for (let k = 0; k < 6; k++) {
+				const n0 = N[k], n1 = N[(k + 1) % 6];
+				const A0 = V(a, n0), A1 = V(a, n1), B0 = V(b, n0), B1 = V(b, n1);
+				// ściana na zewnątrz rurki (kolejność wierzchołków wg normalnej trójkąta)
+				const ex = [A1[0] - A0[0], A1[1] - A0[1], A1[2] - A0[2]], ey = [B1[0] - A0[0], B1[1] - A0[1], B1[2] - A0[2]];
+				const out = (ex[1] * ey[2] - ex[2] * ey[1]) * (n0[0] + n1[0]) + (ex[2] * ey[0] - ex[0] * ey[2]) * (n0[1] + n1[1]) + (ex[0] * ey[1] - ex[1] * ey[0]) * (n0[2] + n1[2]) > 0;
+				if (out) { tri(A0, n0, A1, n1, B1, n1); tri(A0, n0, B1, n1, B0, n0); } else { tri(A0, n0, B1, n1, A1, n1); tri(A0, n0, B0, n0, B1, n1); }
+			}
+		};
 		// cienki przewód: dwa skrzyżowane pasy (poziomy i pionowy) + linia
-		const seg = (a, b, w) => {
+		const seg = (a, b, w, cu) => {
+			if (tubes) return wire(cu ? tubes.cu : tubes.st, a, b, cu ? 0.006 : 0.007);
 			lines.push(...a, ...b);
 			const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz) || 1, nx = (-dz / L) * w, nz = (dx / L) * w;
 			const q = (p1, p2, p3, p4) => ribbon.push(...p1, ...p2, ...p3, ...p1, ...p3, ...p4);
@@ -4465,7 +4512,9 @@ import * as THREE from 'three';
 		/* przęsło: przewód jezdny i lina nośna próbkowane co ok. 3 m; pod wiaduktem obie obniżone pod spód pomostu
 		   (jezdny 0,4 m, nośna 0,1 m pod nim; wysokość systemu zmniejszona) z łagodnym spadkiem (8 %) przed i za nim;
 		   w najniższym miejscu wspornik z izolatorem do spodu pomostu */
-		const span = (A, B) => {
+		// przewód jezdny toru pociągu: [s, punkt] (izolatory sekcyjne)
+		const ownCu = [];
+		const span = (A, B, tag, slide) => {
 			const zA = (A[2] % 2 ? 1 : -1) * CAT.stagger, zB = (B[2] % 2 ? 1 : -1) * CAT.stagger;
 			const Ls = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(6, Math.ceil(Ls / 3));
 			const ss = [], dd = [], yr = [], lim = [];
@@ -4487,8 +4536,15 @@ import * as THREE from 'three';
 				my.push(Math.max(c + 0.12, Math.min(yr[k] + CAT.cw + CAT.sys - CAT.sag * 4 * t * (1 - t), sm[k] - 0.1)));
 			}
 			const cP = (k) => P(ss[k], dd[k] + zA + (zB - zA) * (k / n), cy[k]), mP = (k) => P(ss[k], dd[k], my[k]);
-			for (let k = 0; k < n; k++) { seg(cP(k), cP(k + 1), 0.03); seg(mP(k), mP(k + 1), 0.025); }
-			for (let k = 1; k < n; k++) if (k % 3 === 0 || n < 9) lines.push(...cP(k), ...mP(k)); // wieszaki
+			for (let k = 0; k < n; k++) { seg(cP(k), cP(k + 1), 0.03, true); seg(mP(k), mP(k + 1), 0.025) }
+			if (tag === 'own') for (let k = 0; k <= n; k++) ownCu.push([ss[k], cP(k)]);
+			/* rurka ślizgowa (1,6 m) pod przewodem toru zwrotnego tam, gdzie przecina przewód toru zasadniczego – ok. 0,45 m
+			   w bok od podwieszenia dołożonego nad torem zasadniczym (slide: 0 – A, 1 – B) */
+			if (slide !== undefined && Math.abs(B[1] - A[1]) > 0.3) {
+				const tc = Math.min(0.9, 0.45 / Math.abs(B[1] - A[1])), h = 0.8 / Ls, at = (t) => { t = slide ? 1 - t : t; const k = Math.min(n - 1, Math.floor(t * n)), f = t * n - k; return P(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t + zA + (zB - zA) * t, cy[k] + (cy[k + 1] - cy[k]) * f - 0.025); };
+				if (tubes) wire(tubes.st, at(Math.max(0, tc - h)), at(tc + h), 0.012); else seg(at(Math.max(0, tc - h)), at(tc + h), 0.03);
+			}
+			for (let k = 1; k < n; k++) if (k % 3 === 0 || n < 9) { if (tubes) wire(tubes.st, cP(k), mP(k), 0.003); else lines.push(...cP(k), ...mP(k)); } // wieszaki
 			let lo = -1;
 			for (let k = 0; k <= n; k++) if (lim[k] < Infinity && (lo < 0 || lim[k] < lim[lo])) lo = k;
 			if (lo >= 0 && lim[lo] - my[lo] < 1.5) { const top = P(ss[lo], dd[lo], lim[lo]); brackets.push([top[0], my[lo], top[2], lim[lo] - my[lo]]); }
@@ -4497,7 +4553,7 @@ import * as THREE from 'three';
 		// tor pociągu
 		for (let p = 0; p + 1 < poles.length; p++) {
 			if (!inChunk(poles[p]) || !this.ownWire(poles[p]) || !this.ownWire(poles[p + 1])) continue;
-			span([poles[p], 0, p, R.heightAt(r, poles[p])], [poles[p + 1], 0, p + 1, R.heightAt(r, poles[p + 1])]);
+			span([poles[p], 0, p, R.heightAt(r, poles[p])], [poles[p + 1], 0, p + 1, R.heightAt(r, poles[p + 1])], 'own');
 		}
 		// tory zelektryfikowane z mapy (przęsła, których pierwszy słup jest w tym kawałku)
 		const rowsHere = new Set();
@@ -4509,7 +4565,7 @@ import * as THREE from 'three';
 				if (Math.abs(B[2] - A[2]) !== 1 || !inChunk(Math.min(A[0], B[0]))) continue;
 				if (Math.abs(A[1]) < 1.2 && Math.abs(B[1]) < 1.2) continue; // nad torem pociągu – już jest
 				if (Math.abs(A[1]) >= 250 || Math.abs(B[1]) >= 250) continue; // dalej od osi nie stawiamy słupów (tory z mapy do 250 m)
-				span([A[0], A[1], A[2], this.envRowY(i, A[3], A[0], A[1])], [B[0], B[1], B[2], this.envRowY(i, B[3], B[0], B[1])]);
+				span([A[0], A[1], A[2], this.envRowY(i, A[3], A[0], A[1])], [B[0], B[1], B[2], this.envRowY(i, B[3], B[0], B[1])], i, A[4] ? 0 : B[4] ? 1 : undefined);
 			}
 		}
 		// punkty podwieszenia torów z mapy wg słupa (indeks p → odsunięcia d) – do stawiania słupów
@@ -4520,18 +4576,13 @@ import * as THREE from 'three';
 			World.wireMat = new T.LineBasicMaterial({ color: 0x2a2a2a });
 			World.wireMat.userData.shared = true;
 		}
-		const lg = new T.BufferGeometry();
-		lg.setAttribute('position', new T.Float32BufferAttribute(lines, 3));
-		group.add(new T.LineSegments(lg, World.wireMat));
-		const rg = new T.BufferGeometry();
-		rg.setAttribute('position', new T.Float32BufferAttribute(ribbon, 3));
-		rg.computeVertexNormals();
-		group.add(new T.Mesh(rg, wm));
-
 		// konstrukcje wsporcze przy słupach w tym kawałku
-		const parts = { steel: [], insul: [], found: [], lattice: [], beam: [], tube: [], weight: [], wheel: [] };
+		const parts = { steel: [], insul: [], found: [], lattice: [], beam: [], tube: [], weight: [], wheel: [], conc: [], plate: [], mark: [], insulC: [] };
 		const F = new T.Matrix4(), Mx = new T.Matrix4(), Q = new T.Quaternion(), V = new T.Vector3(), S3 = new T.Vector3(), Z = new T.Vector3(0, 0, 1);
+		let skip = false, curP = -1;
+		const feed = new Map(); // indeks słupa → [x, y, z świata, x lokalne]
 		const part = (list, x, y, sx, sy, sz, angle) => {
+			if (skip) return;
 			Q.setFromAxisAngle(Z, angle || 0);
 			Mx.compose(V.set(x, y, 0), Q, S3.set(sx, sy, sz));
 			list.push(F.clone().multiply(Mx));
@@ -4540,6 +4591,7 @@ import * as THREE from 'three';
 		// część poza płaszczyzną słupa (z – wzdłuż toru), obrót Eulera (rx, ry, rz)
 		const EU = new T.Euler();
 		const partZ = (list, x, y, z, sx, sy, sz, rx, rz) => {
+			if (skip) return;
 			Q.setFromEuler(EU.set(rx || 0, 0, rz || 0));
 			Mx.compose(V.set(x, y, z), Q, S3.set(sx, sy, sz));
 			list.push(F.clone().multiply(Mx));
@@ -4563,26 +4615,70 @@ import * as THREE from 'three';
 				partZ(parts.found, x, yb - 0.05, e * 4.2, 0.45, 0.4, 0.45);
 			}
 		};
-		// słup kratowy na fundamencie (zwężony ku górze nie jest – jak typowe słupy kratowe PKP)
-		const post = (x, yb, yt) => {
-			part(parts.found, x, yb - 0.25, 0.7, 0.7, 0.7);
-			part(parts.lattice, x, (yb + yt) / 2, 0.42, yt - yb, 0.36);
+		/* słup: kratowy na fundamencie (stacje, bramki, kotwienia – zwężony ku górze nie jest, jak typowe słupy kratowe
+		   PKP) albo betonowy wirowany wkopany w ziemię (szlak); na obu tabliczka z numerem od strony toru (sg) */
+		const post = (x, yb, yt, conc, sg) => {
+			if (conc) part(parts.conc, x, (yb + yt) / 2 - 0.4, 1, yt - yb + 0.8, 1);
+			else {
+				part(parts.found, x, yb - 0.25, 0.7, 0.7, 0.7);
+				part(parts.lattice, x, (yb + yt) / 2, 0.42, yt - yb, 0.36);
+			}
+			if (sg) {
+				const xf = x + sg * (conc ? 0.18 : 0.23);
+				part(parts.plate, xf, yb + 2.6, 0.012, 0.3, 0.22);
+				part(parts.mark, xf + sg * 0.004, yb + 2.6, 0.008, 0.09, 0.15);
+			}
 		};
+		// szlak (poza stacjami z rozjazdami – przystanki to szlak): słupy betonowe
+		const onLine = (s) => !r.stations.some((st) => st.type !== 'halt' && s > st.platformStart - 350 && s < st.platformEnd + 350);
 		// miejsce na słup: od x0 na zewnątrz (dir), co najmniej 2,4 m od osi torów
 		const spot = (s, x0, dir) => { const f = this.envFree(s, x0, dir, 2.4, Math.abs(x0) + 14); return f === null ? x0 : f; };
 		// wysięgnik ze słupa w xp nad tor w xt (główka szyny yr)
-		const cant = (xp, xt, yr) => {
+		// odłącznik sekcyjny na słupie xp (sgn – w stronę toru): podstawa wzdłuż toru po zewnętrznej stronie na wysokości y0,
+		// dwa izolatory, nóż; napęd nisko na słupie i drążek
+		const disc = (xp, sgn, yr, y0, ins) => {
+			const xo = xp - sgn * 0.38;
+			partZ(parts.steel, xo, y0, 0, 0.12, 0.08, 0.9);
+			partZ(parts.steel, xp - sgn * 0.2, y0, 0, 0.36, 0.06, 0.08);
+			for (const z of [-0.35, 0.35]) partZ(ins, xo, y0 + 0.25, z, 0.4, 0.12, 0.12, 0, Math.PI / 2);
+			partZ(parts.steel, xo, y0 + 0.47, 0, 0.04, 0.04, 0.8);
+			partZ(parts.steel, xp - sgn * 0.3, yr + 1.0, 0, 0.3, 0.45, 0.25);
+			partZ(parts.steel, xp - sgn * 0.3, (yr + 1.25 + y0) / 2, 0, 0.03, y0 - yr - 1.25, 0.03);
+		};
+		const cant = (xp, xt, yr, conc) => {
 			const sgn = Math.sign(xt - xp) || 1, yc = yr + CAT.cw, ym = yc + CAT.sys;
+			/* słup betonowy: opaski z uchami wysięgnika (rura górna i odciągowa) i daszek na szczycie; koniec ramienia
+			   przewodu jezdnego z uchwytem */
+			if (conc) {
+				for (const y of [ym, ym - 1.0]) { part(parts.steel, xp, y, 0.33, 0.09, 0.33); part(parts.steel, xp + sgn * 0.2, y, 0.12, 0.06, 0.05); }
+				part(parts.steel, xp, yr + CAT.cw + CAT.sys + 0.62, 0.3, 0.05, 0.3);
+			}
+			part(parts.steel, xt - sgn * 0.6, yc + 0.03, 0.09, 0.05, 0.05);
 			tube(xp, ym, xt + sgn * 0.4, ym, 0.08); // rura górna (lina nośna)
 			tube(xp, ym - 1.0, xt + sgn * 0.2, yc + 0.35, 0.07); // rura odciągowa
 			tube(xt, yc + 0.35, xt - sgn * 0.6, yc + 0.02, 0.04); // ramię przewodu jezdnego
 			tube(xt, ym, xt, yc + 0.35, 0.03);
-			part(parts.insul, xp + sgn * 0.45, ym, 0.45, 0.13, 0.13);
-			part(parts.insul, xp + sgn * 0.45, ym - 1.0 + ((yc + 0.35 - (ym - 1.0)) * 0.45) / Math.max(1, Math.abs(xt - xp)), 0.45, 0.12, 0.12, Math.atan2(yc + 0.35 - (ym - 1.0), (xt - xp)));
+			const ins = conc ? parts.insulC : parts.insul;
+			part(ins, xp + sgn * 0.45, ym, 0.45, 0.13, 0.13);
+			if (Math.abs(xt) < 0.5) {
+				const yt = yr + CAT.cw + CAT.sys + 0.6;
+				part(ins, xp, yt + 0.22, 0.4, 0.12, 0.12, Math.PI / 2);
+				V.set(xp, yt + 0.44, 0).applyMatrix4(F);
+				feed.set(curP, [V.x, V.y, V.z, xp]);
+				if (discP.has(curP)) disc(xp, sgn, yr, yt - 0.55, ins);
+			}
+			part(ins, xp + sgn * 0.45, ym - 1.0 + ((yc + 0.35 - (ym - 1.0)) * 0.45) / Math.max(1, Math.abs(xt - xp)), 0.45, 0.12, 0.12, Math.atan2(yc + 0.35 - (ym - 1.0), (xt - xp)));
 		};
+		/* izolatory sekcyjne na przewodzie toru pociągu przy głowicach stacji (150 m przed i za peronami stacji z rozjazdami)
+		   i odłącznik sekcyjny z napędem na najbliższym słupie toru pociągu */
+		const secS = r.stations.filter((st) => st.type !== 'halt').flatMap((st) => [st.platformStart - 150, st.platformEnd + 150]).filter((s) => this.ownWire(s));
+		const discP = new Set(secS.map((s) => { let b = -1; poles.forEach((q, k) => { if (this.ownWire(q) && (b < 0 || Math.abs(q - s) < Math.abs(poles[b] - s))) b = k; }); return b; }));
 		for (let p = 0; p < poles.length; p++) {
 			const s = poles[p];
-			if (!inChunk(s) || r.tunnels.some((t) => s > t.from - 5 && s < t.to + 5)) continue;
+			const next = !inChunk(s) && p > 0 && inChunk(poles[p - 1]); // pierwszy słup za kawałkiem – koniec przewodu wzmacniającego
+			if ((!inChunk(s) && !next) || r.tunnels.some((t) => s > t.from - 5 && s < t.to + 5)) continue;
+			skip = next;
+			curP = p;
 			R.trackPoint(r, s, tp);
 			F.makeRotationY(-tp.heading);
 			F.setPosition(tp.x, 0, tp.z);
@@ -4605,8 +4701,10 @@ import * as THREE from 'three';
 				if (G.length >= 3) {
 					// bramka nad grupą torów
 					const xl = spot(s, lo - 3.2, -1), xr = spot(s, hi + 3.2, 1), ymax = Math.max(...G.map(yr)), yb = ymax + CAT.cw + CAT.sys + 0.9;
-					post(xl, yr(lo) - 0.6, yb + 0.2);
-					post(xr, yr(hi) - 0.6, yb + 0.2);
+					post(xl, yr(lo) - 0.6, yb + 0.2, false, 1);
+					post(xr, yr(hi) - 0.6, yb + 0.2, false, -1);
+					// odłącznik na słupie bramki bliżej toru pociągu
+					if (discP.has(p) && G.some((d) => Math.abs(d) < 0.5)) { const xq = Math.abs(xl) < Math.abs(xr) ? xl : xr; disc(xq, Math.sign(-xq) || 1, yr(0), yb - 1.2, parts.insul); }
 					// belka bramki – kratownica pozioma
 					part(parts.beam, (xl + xr) / 2, yb - 0.25, 0.75, xr - xl + 0.4, 0.5, Math.PI / 2);
 					for (const d of G) {
@@ -4618,11 +4716,11 @@ import * as THREE from 'three';
 					}
 				} else if (G.length === 2) {
 					// słupy po obu stronach pary torów
-					const xl = spot(s, lo - 3.3, -1), xr = spot(s, hi + 3.3, 1);
-					post(xl, yr(lo) - 0.6, yr(lo) + CAT.cw + CAT.sys + 0.6);
-					cant(xl, lo, yr(lo));
-					post(xr, yr(hi) - 0.6, yr(hi) + CAT.cw + CAT.sys + 0.6);
-					cant(xr, hi, yr(hi));
+					const xl = spot(s, lo - 3.3, -1), xr = spot(s, hi + 3.3, 1), conc = onLine(s) && p % 24 !== 12;
+					post(xl, yr(lo) - 0.6, yr(lo) + CAT.cw + CAT.sys + 0.6, conc, 1);
+					cant(xl, lo, yr(lo), conc);
+					post(xr, yr(hi) - 0.6, yr(hi) + CAT.cw + CAT.sys + 0.6, conc, -1);
+					cant(xr, hi, yr(hi), conc);
 					if (p % 24 === 12) {
 						anchor(xl, yr(lo) - 0.6, yr(lo) + CAT.cw + CAT.sys + 0.6, -1);
 						anchor(xr, yr(hi) - 0.6, yr(hi) + CAT.cw + CAT.sys + 0.6, 1);
@@ -4635,12 +4733,72 @@ import * as THREE from 'three';
 						const rr = this.envFree(s, 3.3, 1, 2.6, 4.4);
 						xp = rr !== null ? rr : (this.envFree(s, -3.3, -1, 2.6, 4.4) ?? 3.3);
 					} else xp = spot(s, d + Math.sign(d) * 3.3, Math.sign(d));
-					post(xp, y - 0.6, y + CAT.cw + CAT.sys + 0.6);
-					cant(xp, d, y);
+					const conc = onLine(s) && p % 24 !== 12;
+					post(xp, y - 0.6, y + CAT.cw + CAT.sys + 0.6, conc, Math.sign(d - xp) || 1);
+					cant(xp, d, y, conc);
 					if (p % 24 === 12) anchor(xp, y - 0.6, y + CAT.cw + CAT.sys + 0.6, Math.sign(xp - d) || 1);
 				}
 			}
 		}
+		// izolatory sekcyjne: pręt izolacyjny 2 m na przewodzie jezdnym i dwie płozy po bokach (dla ślizgu pantografu)
+		const sec = { rod: [], skid: [] };
+		ownCu.sort((x, y) => x[0] - y[0]);
+		for (const s of secS) {
+			if (!inChunk(s)) continue;
+			const k = ownCu.findIndex((q, i) => i + 1 < ownCu.length && q[0] <= s && ownCu[i + 1][0] > s);
+			if (k < 0) continue;
+			const [sa2, A] = ownCu[k], [sb2, B] = ownCu[k + 1], t = (s - sa2) / (sb2 - sa2 || 1);
+			const P0 = new T.Vector3(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t), ang = Math.atan2(B[0] - A[0], B[2] - A[2]);
+			const Qy = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), ang), side3 = new T.Vector3(1, 0, 0).applyQuaternion(Qy);
+			sec.rod.push(new T.Matrix4().compose(P0.clone().setY(P0.y + 0.03), Qy, new T.Vector3(0.05, 0.05, 2.0)));
+			for (const e of [-1, 1]) sec.skid.push(new T.Matrix4().compose(P0.clone().addScaledVector(side3, e * 0.12).setY(P0.y - 0.005), Qy, new T.Vector3(0.025, 0.025, 1.7)));
+		}
+		for (const [k, mat] of [['rod', envMaterials().catInsul], ['skid', envMaterials().catSteel]]) {
+			if (!sec[k].length) continue;
+			const im = new T.InstancedMesh(GEO.box, mat, sec[k].length);
+			sec[k].forEach((m, i) => im.setMatrixAt(i, m));
+			group.add(im);
+		}
+		/* przewody wzmacniające na szczytach słupów toru pociągu (izolator na szczycie, przewód z ugięciem do następnego
+		   słupa po tej samej stronie); pierwszy słup za kawałkiem – tylko punkt, bez konstrukcji */
+		for (let p = 0; p + 1 < poles.length; p++) {
+			const A = feed.get(p), B = feed.get(p + 1);
+			if (!A || !B || Math.sign(A[3]) !== Math.sign(B[3])) continue;
+			const L = Math.hypot(B[0] - A[0], B[2] - A[2]), n = Math.max(4, Math.ceil(L / 3));
+			const Fp = (k) => { const t = k / n; return [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - 0.6 * 4 * t * (1 - t), A[2] + (B[2] - A[2]) * t]; };
+			for (let k = 0; k < n; k++) { if (tubes) wire(tubes.st, Fp(k), Fp(k + 1), 0.009); else lines.push(...Fp(k), ...Fp(k + 1)); }
+		}
+		if (tubes) {
+			/* jezdny – miedź (ciemna patyna, połysk), lina nośna i wieszaki – brąz / stal; poszerzanie do 1 piksela najwyżej
+			   o 0,3 m (ok. 450 m od kamery – dalej mgła) */
+			const wmat = (key, color, o, half) => World[key] || (World[key] = (() => {
+				const m = NS.util.matS(color, o);
+				m.userData.plain = false;
+				const g = NS.nodes.extend(m, NS.nodes.railHooks(World.RAIL_U, half, 0.3, 'wirepx'));
+				g.userData.plain = false;
+				return g;
+			})());
+			const mats = { cu: wmat('wireCu', '#ffffff', { roughness: 0.35, metalness: 0.9, vertexColors: true }, 0.006), st: wmat('wireSt', '#3c3f42', { roughness: 0.5, metalness: 0.7 }, 0.005) };
+			for (const k of ['cu', 'st']) {
+				const d = tubes[k];
+				if (!d.p.length) continue;
+				const geo = new T.BufferGeometry();
+				geo.setAttribute('position', new T.Float32BufferAttribute(d.p, 3));
+				geo.setAttribute('normal', new T.Float32BufferAttribute(d.n, 3));
+				geo.setAttribute('aRail', new T.Float32BufferAttribute(d.n, 3));
+				if (d.c) geo.setAttribute('color', new T.Float32BufferAttribute(d.c, 3));
+				group.add(new T.Mesh(geo, mats[k]));
+			}
+		} else {
+			const lg = new T.BufferGeometry();
+			lg.setAttribute('position', new T.Float32BufferAttribute(lines, 3));
+			group.add(new T.LineSegments(lg, World.wireMat));
+			const rg = new T.BufferGeometry();
+			rg.setAttribute('position', new T.Float32BufferAttribute(ribbon, 3));
+			rg.computeVertexNormals();
+			group.add(new T.Mesh(rg, wm));
+		}
+
 		const EM = envMaterials();
 		// wsporniki sieci pod wiaduktami: pręt od spodu pomostu do liny nośnej z izolatorem
 		if (brackets.length) {
@@ -4653,13 +4811,14 @@ import * as THREE from 'three';
 			group.add(bi);
 		}
 		const wM = World.catWeight || (World.catWeight = NS.util.matS('#55585b', { roughness: 0.85, metalness: 0.1 })); // ciężarki betonowe / żeliwne
-		const mats = { steel: EM.catSteel, insul: EM.catInsul, found: EM.catFound, lattice: EM.catSteel, beam: EM.catSteel, tube: EM.catSteel, weight: wM, wheel: EM.catSteel };
-		const CG = catGeometries(), geos = { steel: GEO.box, found: GEO.box, insul: CG.insul, lattice: CG.lattice, beam: CG.beam, tube: CG.tube, weight: GEO.cyl, wheel: GEO.cyl };
+		const plM = World.polePlate || (World.polePlate = NS.util.matS('#e9e7e0', { roughness: 0.5 })), mkM = World.poleMark || (World.poleMark = NS.util.matS('#1d1d1f', { roughness: 0.6 }));
+		const mats = { steel: EM.catSteel, insul: EM.catInsul, found: EM.catFound, lattice: EM.catSteel, beam: EM.catSteel, tube: EM.catSteel, weight: wM, wheel: EM.catSteel, conc: EM.catFound, plate: plM, mark: mkM, insulC: World.insulC || (World.insulC = NS.util.matS('#8b8e8c', { roughness: 0.55 })) };
+		const CG = catGeometries(), geos = { steel: GEO.box, found: GEO.box, insul: CG.insul, lattice: CG.lattice, beam: CG.beam, tube: CG.tube, weight: GEO.cyl, wheel: GEO.cyl, conc: CG.conc, plate: GEO.box, mark: GEO.box, insulC: CG.insulC };
 		for (const [k, list] of Object.entries(parts)) {
 			if (!list.length) continue;
 			const inst = new T.InstancedMesh(geos[k], mats[k], list.length);
 			list.forEach((m, i2) => inst.setMatrixAt(i2, m));
-			inst.castShadow = (k === 'steel' || k === 'lattice' || k === 'beam' || k === 'tube' || k === 'weight') && this.shadows;
+			inst.castShadow = (k === 'steel' || k === 'lattice' || k === 'beam' || k === 'tube' || k === 'weight' || k === 'conc') && this.shadows;
 			inst.receiveShadow = true;
 			group.add(inst);
 		}
@@ -4675,11 +4834,111 @@ import * as THREE from 'three';
 	   2 – skrzyżowanie torów: dwie krzyżownice ostre, dwie rozwarte, kierownice, podrozjazdnice pod oboma torami;
 	   3, 4 – rozjazd krzyżowy (pojedynczy / podwójny): skrzyżowanie z iglicami i napędami.
 	   Szyny torów rysują tory (pociągu i z mapy); części rozjazdu jako instancje na kawałek świata. */
+	/* przerwy w tokach przy krzyżownicach (rozjazdy, skrzyżowania, rozjazdy krzyżowe): od gardzieli do ostrza dzioba na linii
+	   toku każdego z torów (u: uf − 6 cm / kąt … uf + 1,5 cm / kąt) – szyny torów (pociągu i z mapy) przerwane, jak
+	   w prawdziwej krzyżownicy (dawniej szyny przechodziły przez siebie). Odcinki w (s, d) wg kawałka: [s1, d1, s2, d2] */
+	World.prototype.envFrogGaps = function (c) {
+		const e = this.env;
+		if (!e.fGaps) {
+			e.fGaps = new Map();
+			for (const list of e.swByChunk.values()) for (const row of list) {
+				const [s, d, a, side] = row, Rs = row[4] || 190, type = row[5] || 0;
+				if (this.envOccupied(s, d, 0) && Math.abs(d) > 3) continue;
+				const ca = Math.cos(a), sa = Math.sin(a), put = (g) => { const k = Math.floor(g[0] / C); if (!e.fGaps.has(k)) e.fGaps.set(k, []); e.fGaps.get(k).push(g); };
+				const sd = (u, v) => [s + u * ca - v * sa, d + u * sa + v * ca];
+				if (type > 1) {
+					/* skrzyżowanie (i rozjazd krzyżowy): w każdej krzyżownicy oba toki przerwane – ostra (|u| > 2, jak w
+					   buildEnvSwitches) od gardzieli do ostrza dzioba, rozwarta – po kilka cm w obie strony od przecięcia */
+					const th = Math.max(0.05, row[6] || 0), c = Math.cos(th), sn = Math.sin(th) * side, tn = Math.tan(th) * side;
+					for (const av of [-0.75, 0.75]) for (const bv of [-0.75, 0.75]) {
+						const u = ((av - bv * c) / sn) * c - bv * sn, ac = Math.abs(u) > 2, ef = Math.sign(u) || 1;
+						const u1 = ac ? u - (ef * 0.06) / th : u - 0.04 / th, u2 = ac ? u + (ef * 0.015) / th : u + 0.04 / th;
+						put([...sd(u1, av), ...sd(u2, av)]);
+						put([...sd(u1, u1 * tn + bv / c), ...sd(u2, u2 * tn + bv / c)]);
+					}
+					continue;
+				}
+				const uf = Math.sqrt(3 * Rs), ang = uf / Rs, u1 = uf - 0.06 / ang, u2 = uf + 0.015 / ang;
+				const rails = type === 0 ? [() => 0.75 * side, (u) => ((u * u) / (2 * Rs) - 0.75) * side] : [(u) => (u * u) / (4 * Rs) - 0.75, (u) => -((u * u) / (4 * Rs) - 0.75)];
+				for (const v of rails) put([...sd(u1, v(u1)), ...sd(u2, v(u2))]);
+			}
+		}
+		return [c - 1, c, c + 1].flatMap((k) => e.fGaps.get(k) || []);
+	};
+	// przedziały [t0, t1] wzdłuż linii toku (początek (oS, oD), kierunek (us, ud), długość L) przerwane przez krzyżownice
+	World.prototype.envGapCuts = function (oS, oD, us, ud, L) {
+		const cuts = [];
+		if (!this.env || !this.env.swByChunk) return cuts;
+		for (const [s1, d1, s2, d2] of this.envFrogGaps(Math.floor(oS / C))) {
+			const t1 = (s1 - oS) * us + (d1 - oD) * ud, t2 = (s2 - oS) * us + (d2 - oD) * ud;
+			const l1 = -(s1 - oS) * ud + (d1 - oD) * us, l2 = -(s2 - oS) * ud + (d2 - oD) * us;
+			// przerwa na tej linii (do 10 cm w bok, równoległa – drugi tok krzyżownicy przecina linię pod kątem)
+			if (Math.abs(l1) > 0.1 || Math.abs(l2) > 0.1 || Math.abs(l2 - l1) > 0.04 * Math.abs(t2 - t1)) continue;
+			const a = Math.max(0, Math.min(t1, t2)), b = Math.min(L, Math.max(t1, t2));
+			if (b > a) cuts.push([a, b]);
+		}
+		return cuts.sort((x, y) => x[0] - y[0]);
+	};
+
 	World.prototype.buildEnvSwitches = function (group, list) {
 		if (!list || !list.length) return;
 		const r = this.route, M = World.materials();
-		const parts = { timber: [], wood: [], blade: [], steel: [], machine: [], hand: [], lamp: [], ball: [], cab: [] };
+		const parts = { timber: [], wood: [], blade: [], steel: [], machine: [], hand: [], lamp: [], ball: [], cab: [], wet: [] };
+		const winter = this.season === 'winter';
 		const q = new T.Quaternion(), upV = new T.Vector3(0, 1, 0), m4 = new T.Matrix4(), p3 = new T.Vector3(), sc = new T.Vector3();
+		/* części z profilem (iglice, krzyżownice, kierownice) – bryły scalone w dwie siatki na kawałek: bok (rdzawy)
+		   i wierzch główki (wytarty, aRail – min. 1 piksel), jak szyny torów; dawniej prostopadłościany */
+		const rust = { p: [] }, heads = { p: [], r: [] }, PROF = World.RAIL_PROF;
+		let fx = 0, fz = 0, rx = 0, rz = 0;
+		const W3 = (u, v, y) => [tp.x + fx * u + rx * v, tp.y + y, tp.z + fz * u + rz * v];
+		// przekrój prof(u) → [[dv, y], …] wzdłuż linii vc(u) od u0 do u1 (n odcinków); ściany na zewnątrz przekroju
+		const sweep = (dst, u0, u1, n, vc, prof) => {
+			for (let k = 0; k < n; k++) {
+				const ua = u0 + ((u1 - u0) * k) / n, ub = u0 + ((u1 - u0) * (k + 1)) / n, A = prof(ua), B = prof(ub), va = vc(ua), vb = vc(ub);
+				let cv = 0, cy = 0;
+				for (const [d, y] of A) { cv += d; cy += y; }
+				cv /= A.length; cy /= A.length;
+				for (let j = 0; j + 1 < A.length; j++) {
+					const a = W3(ua, va + A[j][0], A[j][1]), b = W3(ua, va + A[j + 1][0], A[j + 1][1]), c = W3(ub, vb + B[j + 1][0], B[j + 1][1]), d = W3(ub, vb + B[j][0], B[j][1]);
+					// przekrój płaski (wierzch główki) – ściana do góry
+					const ov = (A[j][0] + A[j + 1][0]) / 2 - cv, oy = A.length === 2 ? 1 : (A[j][1] + A[j + 1][1]) / 2 - cy;
+					const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+					const out = (e1[1] * e2[2] - e1[2] * e2[1]) * rx * ov + (e1[2] * e2[0] - e1[0] * e2[2]) * oy + (e1[0] * e2[1] - e1[1] * e2[0]) * rz * ov > 0;
+					if (out) dst.p.push(...a, ...b, ...c, ...a, ...c, ...d); else dst.p.push(...a, ...c, ...b, ...a, ...d, ...c);
+					if (dst.r) for (const jj of out ? [j, j + 1, j + 1, j, j + 1, j] : [j, j + 1, j + 1, j, j, j + 1]) { const sd = A[jj][0] < cv ? -1 : 1; dst.r.push(rx * sd, 0, rz * sd); }
+				}
+			}
+		};
+		const sstep = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+		// iglica: przy ostrzu wąska i niższa (przylega do opornicy), pełny profil od ok. 40 % długości; vs – oś opornicy
+		// open – iglica odsunięta: przy ostrzu 14 cm od opornicy, przy nasadzie (obrót) bez zmiany; ostrze w ub, iglica w stronę dir
+		const bladeP = (len, vs, sgnIn, open, ub = 0, dir = 1) => {
+			const tt = (u) => (u - ub) * dir;
+			const w = (u) => 0.25 + 0.75 * sstep(tt(u) / (0.4 * len)), off = (u) => 0.036 + 0.036 * w(u) + 0.004 + (open ? 0.14 * Math.max(0, 1 - tt(u) / len) : 0);
+			const vc = (u) => vs(u) + sgnIn * off(u), n = Math.ceil(len) + 6;
+			const drop = (u) => 0.03 * (1 - sstep(tt(u) / (0.3 * len)));
+			sweep(rust, ub + dir * 0.05, ub + dir * len, n, vc, (u) => PROF.map(([d, y]) => [d * w(u), y > -0.1 ? y - drop(u) : y]));
+			sweep(heads, ub + dir * 0.05, ub + dir * len, n, vc, (u) => [[-0.036 * w(u), -drop(u)], [0.036 * w(u), -drop(u)]]);
+		};
+		/* krzyżownica (blok) między tokami wewnętrznymi a(u) i b(u) przecinającymi się w uf (e – strona dzioba wzdłuż u): od szyn skrzydłowych
+		   (przed dziobem) do końca dzioba, wierzch tuż pod główkami – szyny torów tworzą dziób i skrzydła */
+		const frogP = (a, b, uf, e = 1) => {
+			const prof = (u) => { const lo = Math.min(a(u), b(u)) - 0.11, hi = Math.max(a(u), b(u)) + 0.11; return [[lo, -0.19], [lo, -0.03], [hi, -0.03], [hi, -0.19]]; };
+			sweep(rust, uf - e * 2.4, uf + e * 3.6, 8, () => 0, prof);
+			// szyny skrzydłowe: przy dziobie, po jego zewnętrznej stronie, równolegle do toków (żłobek 4,5 cm), końce odgięte
+			for (const [f, g] of [[a, b], [b, a]]) {
+				const sg = (u) => Math.sign(f(u) - g(u)) || 1;
+				const vc = (u) => f(u) + sg(uf + e * 0.6) * (0.036 + 0.045 + 0.036 + 0.06 * sstep((e * (uf - u) - 1.6) / 0.8));
+				sweep(rust, uf - e * 2.4, uf + e * 0.9, 8, vc, () => PROF);
+				sweep(heads, uf - e * 2.4, uf + e * 0.9, 8, vc, () => [[-0.036, 0], [0.036, 0]]);
+			}
+		};
+		// kierownica przy toku zewnętrznym vs (sgnIn – w stronę osi toru), wyżej od główki, końce odgięte
+		const checkP = (vs, sgnIn, uc, len) => {
+			const u0 = uc - len / 2, u1 = uc + len / 2;
+			const vc = (u) => vs(u) + sgnIn * (0.036 + 0.045 + 0.035 + 0.06 * (sstep((u0 + 0.8 - u) / 0.8) + sstep((u - u1 + 0.8) / 0.8)));
+			sweep(rust, u0, u1, 10, vc, () => [[-0.035, -0.19], [-0.035, 0.015], [0.035, 0.015], [0.035, -0.19]]);
+		};
 		for (const row of list) {
 			const [s, d, a, side] = row;
 			const Rs = row[4] || 190, type = row[5] || 0, cross = row[6] || 0, handOp = !!row[7];
@@ -4687,7 +4946,12 @@ import * as THREE from 'three';
 			R.sidePoint(r, s, d, tp);
 			// rozjazd na torze ukośnym (np. linii pod naszym torem) – na jej poziomie, jak tory
 			tp.y = this.envTrackY(s, d, Math.abs(Math.sin(a)) > 0.15, false);
-			const H = tp.heading + a, fx = Math.sin(H), fz = -Math.cos(H), rx = Math.cos(H), rz = Math.sin(H);
+			const H = tp.heading + a;
+			fx = Math.sin(H); fz = -Math.cos(H); rx = Math.cos(H); rz = Math.sin(H);
+			/* droga pociągu przez rozjazd: punkt (u, v) rozjazdu na torze pociągu (do 0,6 m od osi) – iglice i latarka wg
+			   toru, którym jedzie; rozjazdy poza jego drogą – zasadniczo (na wprost) */
+			const ca = Math.cos(a), sa = Math.sin(a), own = (u, v) => Math.abs(d + u * sa + v * ca) < 0.6;
+			let div = false;
 			// część w (u, v), obrót ang (w prawo +) – v i ang już ze znakiem strony
 			const add = (dst, u, v, y, ang, w, h, len) => {
 				p3.set(tp.x + fx * u + rx * v, tp.y + y, tp.z + fz * u + rz * v);
@@ -4701,12 +4965,15 @@ import * as THREE from 'three';
 					add(handOp ? parts.wood : parts.timber, u, (lo + hi) / 2, -0.26, 0, hi - lo, 0.2, 0.26);
 				}
 			};
-			// iglica od ostrza: linia v(u) (z kątem), odcinkami po 1 m
-			const blade = (len, vf, af, sgnIn) => {
-				for (let u = 0; u < len; u += 1) {
-					const um = u + 0.5, taper = (0.05 * (len - um)) / len;
-					add(parts.blade, um, vf(um) + sgnIn * taper, -0.08, af(um), 0.06, 0.13, 1.0);
-				}
+			/* iglica od ostrza wzdłuż opornicy (vf – dawna oś iglicy 5 cm od opornicy); płyty ślizgowe na podrozjazdnicach
+			   pod iglicą i zamknięcie nastawcze przy ostrzu */
+			const blade = (len, vf, af, sgnIn, open) => {
+				const vs = (u) => vf(u) - sgnIn * 0.05;
+				bladeP(len, vs, sgnIn, open);
+				// zima, napęd elektryczny: grzałka przy stopce opornicy (od strony zewnętrznej) na długości iglicy
+				if (winter && !handOp) add(parts.steel, len * 0.45, vs(len * 0.45) - sgnIn * 0.09, -0.17, af(len * 0.45), 0.02, 0.02, len * 0.85);
+				for (let u = 0.6; u < len; u += 0.6) add(parts.steel, u, vs(u) + sgnIn * 0.08, -0.16, af(u), 0.42, 0.02, 0.16);
+				add(parts.machine, 0.35, vs(0.35) + sgnIn * 0.12, -0.12, 0, 0.12, 0.09, 0.3);
 			};
 			/* napęd (wg zdjęć rozjazdów PKP): elektryczny – stalowa podstawa na dwóch podrozjazdnicach, grafitowa obudowa
 			   z pokrywą, skrzynka kablowa, drążek nastawczy i dwa drążki kontrolne do iglic, obok szafka ogrzewania rozjazdu
@@ -4720,7 +4987,8 @@ import * as THREE from 'three';
 					add(parts.ball, u + 0.88, v, 0.12, 0, 0.24, 0.24, 0.24);
 					add(parts.hand, u - 0.2, v + sv * 0.25, 0.5, 0, 0.07, 1.1, 0.07);
 					add(parts.hand, u - 0.2, v + sv * 0.25, 1.15, 0, 0.3, 0.38, 0.3);
-					for (const e of [-1, 1]) add(parts.lamp, u - 0.2 + e * 0.16, v + sv * 0.25, 1.15, 0, 0.22, 0.26, 0.02);
+					// tarcze latarki: na wprost – w poprzek toru (widoczne wzdłuż toru), na bok – obrócone o 90°
+					for (const e of [-1, 1]) add(parts.lamp, u - 0.2 + (div ? 0 : e * 0.16), v + sv * 0.25 + (div ? e * 0.16 : 0), 1.15, div ? Math.PI / 2 : 0, 0.22, 0.26, 0.02);
 					add(parts.hand, u - 0.2, v + sv * 0.25, 1.37, 0, 0.36, 0.05, 0.36);
 					add(parts.steel, u, v / 2, -0.16, 0, Math.abs(v) - 0.2, 0.06, 0.08);
 				} else {
@@ -4731,6 +4999,7 @@ import * as THREE from 'three';
 					for (const du of [-0.32, 0, 0.32]) add(parts.steel, u + du, v / 2, -0.16, 0, Math.abs(v) - 0.25, du ? 0.04 : 0.06, du ? 0.05 : 0.08);
 					// szafka ogrzewania rozjazdu
 					add(parts.cab, u - 3.2, v, 0.45, 0, 0.42, 0.85, 0.6);
+					add(parts.machine, u - 1.6, v + sv * 0.3, -0.2, 0, 0.04, 0.03, 3.0); // kabel od szafki do napędu
 					for (const du of [-0.22, 0.22]) add(parts.steel, u - 3.2 + du, v, -0.05, 0, 0.05, 0.4, 0.05);
 				}
 			};
@@ -4740,29 +5009,28 @@ import * as THREE from 'three';
 					// zwykły: tor zasadniczy prosty (v = 0), zwrotny w stronę side
 					const yv = (u) => (u * u) / (2 * Rs);
 					timbers(0.3, uf + 6, () => -1.3 * side, (u) => (Math.min(yv(u), 4.6) + 1.3) * side);
-					blade(bl, () => (0.75 - 0.05) * side, () => 0, -side);
-					blade(bl, (u) => (yv(u) - 0.75 + 0.05) * side, (u) => (u / Rs) * side, side);
+					div = own(uf + 3, yv(uf + 3) * side) && !own(uf + 3, 0);
+					// iglica prosta przy opornicy łukowej – dosunięta na wprost; łukowa przy prostej – na bok
+					blade(bl, () => (0.75 - 0.05) * side, () => 0, -side, div);
+					blade(bl, (u) => (yv(u) - 0.75 + 0.05) * side, (u) => (u / Rs) * side, side, !div);
+					if (winter && !handOp) add(parts.wet, bl * 0.5, (yv(bl * 0.5) / 2) * side, -0.2, 0, 1.9, 0.004, bl); // stopiony śnieg
 					for (let u = 0.6; u < bl * 0.5; u += Math.max(1.2, bl * 0.16)) add(parts.steel, u, 0, -0.16, 0, 1.7, 0.05, 0.08);
 					drive(0.6, -2.35 * side);
-					const fa = (uf / Rs / 2) * side;
-					add(parts.steel, uf + 1.2, 0.75 * side, -0.1, fa, 0.22, 0.17, 3.2);
-					add(parts.steel, uf - 1.0, (0.75 - 0.14) * side, -0.1, fa * 0.5, 0.07, 0.15, 3.4);
-					add(parts.steel, uf - 1.0, (0.75 + 0.14) * side, -0.1, fa * 1.5, 0.07, 0.15, 3.4);
-					add(parts.steel, uf, (-0.75 + 0.07) * side, -0.1, 0, 0.06, 0.13, 4.5);
-					add(parts.steel, uf, (yv(uf) + 0.75 - 0.07) * side, -0.1, (uf / Rs) * side, 0.06, 0.13, 4.5);
+					frogP(() => 0.75 * side, (u) => (yv(u) - 0.75) * side, uf);
+					checkP(() => -0.75 * side, side, uf, 4.5);
+					checkP((u) => (yv(u) + 0.75) * side, -side, uf, 4.5);
 				} else {
 					// symetryczny: oba tory odchylone o połowę (± u² / 4R), krzyżownica w osi
 					const yh = (u) => (u * u) / (4 * Rs);
 					timbers(0.3, uf + 6, (u) => -Math.min(yh(u), 2.3) - 1.3, (u) => Math.min(yh(u), 2.3) + 1.3);
-					blade(bl, (u) => yh(u) - 0.75 + 0.05, (u) => u / (2 * Rs), 1);
-					blade(bl, (u) => -(yh(u) - 0.75 + 0.05), (u) => -u / (2 * Rs), -1);
+					div = own(uf + 3, -yh(uf + 3)) && !own(uf + 3, yh(uf + 3)); // droga w lewo
+					blade(bl, (u) => yh(u) - 0.75 + 0.05, (u) => u / (2 * Rs), 1, div);
+					blade(bl, (u) => -(yh(u) - 0.75 + 0.05), (u) => -u / (2 * Rs), -1, !div);
+					if (winter && !handOp) add(parts.wet, bl * 0.5, 0, -0.2, 0, 1.9, 0.004, bl);
 					for (let u = 0.6; u < bl * 0.5; u += Math.max(1.2, bl * 0.16)) add(parts.steel, u, 0, -0.16, 0, 1.7, 0.05, 0.08);
 					drive(0.6, -2.35);
-					add(parts.steel, uf + 1.2, 0, -0.1, 0, 0.22, 0.17, 3.2);
-					for (const sg of [-1, 1]) {
-						add(parts.steel, uf - 1.0, 0.14 * sg, -0.1, (sg * uf) / (4 * Rs), 0.07, 0.15, 3.4);
-						add(parts.steel, uf, sg * (yh(uf) + 0.75 - 0.07), -0.1, (sg * uf) / (2 * Rs), 0.06, 0.13, 4.5);
-					}
+					frogP((u) => yh(u) - 0.75, (u) => -(yh(u) - 0.75), uf);
+					for (const sg of [-1, 1]) checkP((u) => sg * (yh(u) + 0.75), -sg, uf, 4.5);
 				}
 			} else {
 				// skrzyżowanie torów: tor A wzdłuż u, tor B pod kątem cross w stronę side
@@ -4774,17 +5042,21 @@ import * as THREE from 'three';
 					const t = (av - bv * c) / sn, u = t * c - bv * sn;
 					const obtuse = Math.sign(av) !== Math.sign(bv) ? false : true;
 					const acute = Math.abs(u) > 2;
-					add(parts.steel, u, av, -0.1, (th / 2) * side, acute ? 0.22 : 0.18, 0.17, acute ? 3.2 : 2.2);
-					if (!acute || obtuse) add(parts.steel, u, av - Math.sign(av) * 0.1, -0.1, 0, 0.06, 0.13, 3.0); // kierownica przy krzyżownicy rozwartej
+					// ostra – blok z szynami skrzydłowymi jak w rozjeździe (tok B: v = u·tg + bv / cos); rozwarta – krótki blok pod główkami obu toków
+					const bt = (x) => x * tn + bv / c;
+					if (acute) frogP(() => av, bt, u, Math.sign(u));
+					else sweep(rust, u - 1.1, u + 1.1, 6, () => 0, (x) => { const lo = Math.min(av, bt(x)) - 0.11, hi = Math.max(av, bt(x)) + 0.11; return [[lo, -0.19], [lo, -0.03], [hi, -0.03], [hi, -0.19]]; });
+					if (!acute || obtuse) checkP(() => av, -Math.sign(av), u, 3.0); // kierownica przy krzyżownicy rozwartej
 				}
 				if (type >= 3) {
 					// rozjazd krzyżowy: iglice przy obu torach w połowie długości i napędy po obu stronach
 					const ends = type === 4 ? [-1, 1] : [row[10] < 0 ? -1 : 1];
 					for (const e of ends) {
 						const u0 = e * U * 0.45;
+						// iglice z profilem przy tokach obu torów: ostrze bliżej środka skrzyżowania, nasada na zewnątrz
 						for (const sgv of [-1, 1]) {
-							add(parts.blade, u0, sgv * 0.68, -0.08, 0, 0.06, 0.13, 6);
-							add(parts.blade, u0, u0 * tn + sgv * 0.68, -0.08, th * side, 0.06, 0.13, 6);
+							bladeP(6, () => sgv * 0.75, -sgv, false, u0 - e * 3, e);
+							bladeP(6, (x) => x * tn + (sgv * 0.75) / c, -sgv, false, u0 - e * 3, e);
 						}
 						add(parts.steel, u0, 0, -0.16, 0, 1.7, 0.05, 0.08);
 						drive(u0, -e * 2.4 * side + (e > 0 ? 0 : u0 * tn));
@@ -4792,8 +5064,19 @@ import * as THREE from 'three';
 				}
 			}
 		}
+		for (const [d, mat] of [[rust, M.railSide], [heads, M.rail]]) {
+			if (!d.p.length) continue;
+			const geo = new T.BufferGeometry();
+			geo.setAttribute('position', new T.Float32BufferAttribute(d.p, 3));
+			if (d.r) geo.setAttribute('aRail', new T.Float32BufferAttribute(d.r, 3));
+			geo.computeVertexNormals();
+			const m = new T.Mesh(geo, mat);
+			m.receiveShadow = true;
+			group.add(m);
+		}
 		const EM = envMaterials();
-		const mats = { timber: M.sleeper, wood: EM.switchWood, blade: M.rail, steel: M.railSide, machine: EM.switchMachine, hand: EM.switchHand, lamp: EM.switchLamp, ball: EM.switchHand, cab: EM.switchCab };
+		const wetM = World.switchWet || (World.switchWet = NS.util.matS('#45423e', { roughness: 0.3 }));
+		const mats = { wet: wetM, timber: M.sleeper, wood: EM.switchWood, blade: M.rail, steel: M.railSide, machine: EM.switchMachine, hand: EM.switchHand, lamp: EM.switchLamp, ball: EM.switchHand, cab: EM.switchCab };
 		for (const [k, list2] of Object.entries(parts)) {
 			if (!list2.length) continue;
 			const inst = new T.InstancedMesh(k === 'ball' ? GEO.sphere : GEO.box, mats[k], list2.length);
@@ -4801,6 +5084,63 @@ import * as THREE from 'three';
 			inst.receiveShadow = true;
 			inst.castShadow = (k === 'machine' || k === 'hand' || k === 'cab' || k === 'ball') && this.shadows;
 			group.add(inst);
+		}
+	};
+
+	/* wyposażenie przy torze pociągu (kawałek c): czujniki licznika osi 4 m za każdym semaforem (na szynie od zewnątrz,
+	   skrzynka przytorowa z kablem) i kontenery SRK przy głowicach stacji (220 m przed i za peronami stacji z rozjazdami,
+	   w wolnym miejscu obok torów – po prawej, a gdy brak – po lewej) */
+	World.prototype.buildEnvTrackEquip = function (group, c) {
+		const r = this.route, s0 = c * C, s1 = s0 + C, L = { sensor: [], box: [], cable: [], cont: [], door: [], unit: [], plate: [], gap: [] };
+		const m4 = new T.Matrix4(), q = new T.Quaternion(), upV = new T.Vector3(0, 1, 0), p3 = new T.Vector3(), sc = new T.Vector3();
+		// prostopadłościan w (s, d) na wysokości y (środek), w – w poprzek, len – wzdłuż toru
+		const put = (list, s, d, y, w, h, len) => {
+			R.sidePoint(r, s, d, tp);
+			q.setFromAxisAngle(upV, -tp.heading);
+			list.push(m4.compose(p3.set(tp.x, y, tp.z), q, sc.set(w, h, len)).clone());
+		};
+		for (const sig of r.signals || []) {
+			const s = sig.pos + 4;
+			if (s < s0 || s >= s1) continue;
+			const h = R.heightAt(r, s);
+			put(L.sensor, s, 0.75 + 0.05, h - 0.1, 0.05, 0.1, 0.3);
+			put(L.box, s, 1.95, h - 0.08, 0.25, 0.35, 0.2);
+			put(L.cable, s, 1.35, h - 0.27, 1.1, 0.025, 0.025);
+			// złącze izolowane 3 m przed semaforem: łubki po obu stronach szyjki i ciemna przekładka w przerwie szyny
+			const sj = sig.pos - 3, hj = R.heightAt(r, sj);
+			for (const rd of [-0.75, 0.75]) {
+				for (const o of [-0.025, 0.025]) put(L.plate, sj, rd + o, hj - 0.1, 0.018, 0.085, 0.65);
+				put(L.gap, sj, rd, hj - 0.07, 0.085, 0.14, 0.012);
+			}
+		}
+		for (const st of r.stations) {
+			if (st.type === 'halt') continue;
+			for (const s of [st.platformStart - 220, st.platformEnd + 220]) {
+				if (s < s0 || s >= s1) continue;
+				let d = this.envFree(s, 6, 1, 4.2, 30);
+				if (d === null || this.inBuilding(s, d)) d = this.envFree(s, -6, -1, 4.2, 30);
+				if (d === null || this.inBuilding(s, d)) continue;
+				const y = this.terrainY(s, d), sg = Math.sign(d);
+				put(L.cont, s, d, y + 1.35, 2.5, 2.7, 6);
+				put(L.door, s, d - sg * 1.26, y + 1.1, 0.04, 2.0, 0.9);
+				put(L.unit, s + 2.0, d - sg * 1.3, y + 1.9, 0.25, 0.5, 0.7);
+			}
+		}
+		const mt = (key, color, o) => World[key] || (World[key] = NS.util.matS(color, o));
+		const mats = {
+			sensor: mt('eqSensor', '#2f3236', { roughness: 0.5, metalness: 0.3 }), box: mt('eqBox', '#8d9196', { roughness: 0.5, metalness: 0.4 }),
+			cable: mt('eqCable', '#151515', { roughness: 0.6 }), cont: mt('eqCont', '#d4d0c2', { roughness: 0.7, metalness: 0.2 }),
+			door: mt('eqDoor', '#5b6168', { roughness: 0.5, metalness: 0.4 }), unit: mt('eqUnit', '#e6e6e2', { roughness: 0.5 }),
+			plate: World.materials().railSide, gap: mt('eqGap', '#1b1a19', { roughness: 0.7 }),
+		};
+		for (const [k, list] of Object.entries(L)) {
+			if (!list.length) continue;
+			const im = new T.InstancedMesh(GEO.box, mats[k], list.length);
+			list.forEach((m, i) => im.setMatrixAt(i, m));
+			im.receiveShadow = true;
+			im.castShadow = k === 'cont' && this.shadows;
+			if (k === 'sensor' || k === 'cable' || k === 'box' || k === 'plate' || k === 'gap') im.userData.fine = true;
+			group.add(im);
 		}
 	};
 
@@ -4837,6 +5177,7 @@ import * as THREE from 'three';
 		this.buildEnvWagons(group, e.wagons.get(c));
 		this.buildEnvBuffers(group, e.kByChunk.get(c));
 		this.buildEnvSwitches(group, e.swByChunk.get(c));
+		this.buildEnvTrackEquip(group, c);
 		if (dyn) this.buildEnvYardLights(group, c, dyn);
 		yield;
 		this.buildEnvPlatforms(group, e.pByChunk.get(c) || [], dyn);
@@ -4963,7 +5304,9 @@ import * as THREE from 'three';
 		if (!segs.length) return;
 		const r = this.route, M = World.materials();
 		const bal = { p: [], c: [] }, balOld = { p: [], c: [] }, rails = { p: [], r: [] }, rust = { p: [] }, balC = new T.Color();
-		const sleepers = [], woodSl = [];
+		const sleepers = [], woodSl = [], joints = [], troughs = [];
+		// korytka kablowe: tory główne z mapy na stacjach (do 200 m od peronów, nie przy torze pociągu), 2,3 m od osi po prawej
+		const atStation = (s) => r.stations.some((st) => st.type !== 'halt' && s > st.platformStart - 200 && s < st.platformEnd + 200);
 		const quadStrip = (dst, cols, ys, sa, da, sb, db) => {
 			// cols – odsunięcia w poprzek łamanej, ys – wysokości względem główki szyny
 			const L = Math.hypot(sb - sa, db - da) || 1;
@@ -4986,6 +5329,24 @@ import * as THREE from 'three';
 				else dst.p.push(...a, ...c2, ...b, ...a, ...d2, ...c2);
 				if (lat) for (const c of up ? [cols[j], cols[j + 1], cols[j + 1], cols[j], cols[j + 1], cols[j]] : [cols[j], cols[j + 1], cols[j + 1], cols[j], cols[j], cols[j + 1]]) R3(c);
 				if (dst.c) for (const c of up ? [cols[j], cols[j + 1], cols[j + 1], cols[j], cols[j + 1], cols[j]] : [cols[j], cols[j + 1], cols[j + 1], cols[j], cols[j], cols[j + 1]]) C3(c);
+			}
+		};
+		/* szyny jak tor pociągu (World.RAIL_PROF – stopka, szyjka, główka; dawniej płaska listwa): bok z profilu, główka
+		   osobno z aRail (min. 1 piksel); bok szyny i całe szyny bocznic – rdzawe (jedna siatka – ten sam materiał) */
+		const PROF = World.RAIL_PROF, profY = PROF.map(([, y]) => y);
+		const railPair = (sideRow, sa, da, sb, db) => {
+			const L = Math.hypot(sb - sa, db - da) || 1, us = (sb - sa) / L, ud = (db - da) / L;
+			for (const rd of [-0.75, 0.75]) {
+				// bez przerw przy krzyżownicach (envGapCuts) – linia toku: oś przesunięta o rd w poprzek
+				let t = 0;
+				for (const [a, b] of [...this.envGapCuts(sa - ud * rd, da + us * rd, us, ud, L), [L, L]]) {
+					if (a - t > 0.01) {
+						const s0 = sa + us * t, d0 = da + ud * t, s1 = sa + us * a, d1 = da + ud * a;
+						quadStrip(rust, PROF.map(([o]) => rd + o), profY, s0, d0, s1, d1);
+						quadStrip(sideRow ? rust : rails, [rd - 0.036, rd + 0.036], [0, 0], s0, d0, s1, d1);
+					}
+					t = Math.max(t, b);
+				}
 			}
 		};
 		const deck = { p: [] };
@@ -5019,14 +5380,15 @@ import * as THREE from 'three';
 				const atOurs = Math.abs(dm) < 3.4 && !parallel && !(crossing && this.dip(sm, dm, true) > 2);
 				if (atOurs) {
 					if (Math.abs(dm) < 0.3 || this.envOccupied(sm, Math.sign(dm) * 3.6, 0)) continue; // na osi / pod peronem
-					for (const rd of [-0.75, 0.75]) quadStrip(side ? rust : rails, [rd - 0.06, rd - 0.036, rd + 0.036, rd + 0.06], [-0.22, 0, 0, -0.22], sa, da, sb, db);
+					railPair(side, sa, da, sb, db);
 					continue;
 				}
 				// tor równoległy tuż obok: z pasa naszego toru (envOccupied – do 3,2 m od osi) nie odrzucany – tylko perony
 				const occ = parallel && Math.abs(dm) < 3.6 ? this.envOccupied(sm, Math.sign(dm) * 3.6, 0) : this.envOccupied(sm, dm, 0.6, true);
 				if (occ || (!(row[0] & 18) && (this.envRowFromTunnel(i) || this.envBuriedNearTunnel(sm, dm, R.heightAt(r, sm) - dzOf(sm, dm))))) continue;
 				if (disused) quadStrip(balWeed, [-2.2, -1.6, 1.6, 2.2], [-0.95, -0.31, -0.31, -0.95], sa, da, sb, db);
-				else quadStrip(side ? balOld : bal, [-2.2, -1.6, -0.95, -0.75, -0.55, 0, 0.55, 0.75, 0.95, 1.6, 2.2], [-0.95, -0.31, -0.31, -0.31, -0.31, -0.31, -0.31, -0.31, -0.31, -0.31, -0.95], sa, da, sb, db);
+				// (między szynami tłuczeń prawie do wierzchu podkładów – jak przy torze pociągu)
+				else quadStrip(side ? balOld : bal, [-2.2, -1.6, -0.95, -0.75, -0.55, 0, 0.55, 0.75, 0.95, 1.6, 2.2], [-0.95, -0.31, -0.21, -0.21, -0.21, -0.21, -0.21, -0.21, -0.21, -0.31, -0.95], sa, da, sb, db);
 				// tor wyżej niż teren (rampa do wiaduktu innej linii, tor na nasypie): nasyp ze skarpami 1:1,5; wiadukt – filary
 				let slab = false; // nasyp wypadałby na ulicę niżej – tor na pomoście
 				if (this.env.dem || zr) {
@@ -5089,13 +5451,23 @@ import * as THREE from 'three';
 					if (hr) { cols.push(hr); ys.push(-1.0); } else { cols.push(2.6, 2.6, 2.9, 2.9); ys.push(-1.0, 0.2, -0.2, -2.0); }
 					quadStrip(deck, cols, ys, sa, da, sb, db);
 				}
-				for (const rd of [-0.75, 0.75]) quadStrip(side ? rust : rails, [rd - 0.06, rd - 0.036, rd + 0.036, rd + 0.06], [-0.22, 0, 0, -0.22], sa, da, sb, db);
+				railPair(side, sa, da, sb, db);
 				const Lp = Math.hypot(sb - sa, db - da);
+				if (!side && !disused && Math.abs(dm) > 6 && Math.abs(db - da) < 0.05 * Math.hypot(sb - sa, db - da) && atStation(sm)) {
+					const Lq = Math.hypot(sb - sa, db - da), sg = Math.sign(sb - sa) || 1;
+					for (let t = 0.5; t < Lq; t += 1) {
+						const ss = sa + ((sb - sa) * t) / Lq, sd = da + ((db - da) * t) / Lq + sg * 2.3;
+						if (this.envTrackGap(ss, sd) > 1.9 && !this.envOccupied(ss, sd, 0.4) && !this.onRoad(ss, sd)) troughs.push([ss, sd, Math.atan2(db - da, sb - sa), dzOf ? dzOf(ss, sd) : 0]);
+					}
+				}
+				let jk = null; // styk szyn co 30 m (bocznice – łubki)
 				for (let t = 0.3; t < Lp; t += side ? 0.75 : 0.65) {
 					// tor nieużywany: część podkładów zbutwiała i zniknęła
 					if (disused && hash(sa * 0.71 + t * 3.3) < 0.3) continue;
 					const ss = sa + ((sb - sa) * t) / Lp, sd = da + ((db - da) * t) / Lp;
 					(side ? woodSl : sleepers).push([ss, sd, Math.atan2(db - da, sb - sa), dzOf ? dzOf(ss, sd) : 0]);
+					if (side && jk !== null && Math.floor(ss / 30) !== jk) joints.push([ss, sd, Math.atan2(db - da, sb - sa), dzOf ? dzOf(ss, sd) : 0]);
+					jk = Math.floor(ss / 30);
 				}
 			}
 		}
@@ -5144,6 +5516,40 @@ import * as THREE from 'three';
 		};
 		sl(sleepers, M.sleeper, new T.Vector3(2.6, 0.2, 0.26), NS.util.GEO.sleeper);
 		sl(woodSl, EM.sleeperWood, new T.Vector3(2.6, 0.16, 0.25)); // bocznice: podkłady drewniane
+		/* przytwierdzenia (drobny detal – userData.fine, z daleka niewidoczne): na betonowych – sprężyste jak przy torze
+		   pociągu (po obu stronach stopki, łapką do szyny), na drewnianych – podkładki pod szynami */
+		const fix = (list, geo, material, offs, y, scale) => {
+			if (!list.length) return;
+			const inst = new T.InstancedMesh(geo, material, list.length * offs.length);
+			const m4 = new T.Matrix4(), qt = new T.Quaternion(), p3 = new T.Vector3(), upV = new T.Vector3(0, 1, 0);
+			let n = 0;
+			for (const [s, d, ang, dz] of list) {
+				R.sidePoint(r, s, d, tp);
+				const H = tp.heading + ang, cx = Math.cos(H), cz = Math.sin(H);
+				for (const off of offs) {
+					qt.setFromAxisAngle(upV, -H + (off > Math.sign(off) * 0.75 ? Math.PI : 0));
+					inst.setMatrixAt(n++, m4.compose(p3.set(tp.x + cx * off, tp.y + y - (dz || 0), tp.z + cz * off), qt, scale));
+				}
+			}
+			inst.receiveShadow = true;
+			inst.userData.fine = true;
+			group.add(inst);
+		};
+		fix(sleepers, GEO.railClip, M.clip, [-0.86, -0.64, 0.64, 0.86], -0.135, new T.Vector3(1, 1, 1));
+		fix(woodSl, GEO.box, M.railSide, [-0.75, 0.75], -0.195, new T.Vector3(0.34, 0.025, 0.2));
+		if (troughs.length) {
+			const im = new T.InstancedMesh(GEO.box, M.trough, troughs.length), m4 = new T.Matrix4(), qt = new T.Quaternion(), p3 = new T.Vector3(), upV = new T.Vector3(0, 1, 0), scT = new T.Vector3(0.36, 0.14, 0.97);
+			troughs.forEach(([s, d, ang, dz], i) => {
+				R.sidePoint(r, s, d, tp);
+				qt.setFromAxisAngle(upV, -tp.heading - ang);
+				im.setMatrixAt(i, m4.compose(p3.set(tp.x, tp.y - (dz || 0) - 0.86, tp.z), qt, scT));
+			});
+			im.receiveShadow = true;
+			im.userData.fine = true;
+			group.add(im);
+		}
+		// łubki: płaskowniki po obu stronach szyjki szyny na styku
+		fix(joints, GEO.box, M.railSide, [-0.775, -0.725, 0.725, 0.775], -0.1, new T.Vector3(0.018, 0.085, 0.65));
 	};
 
 	// perony z mapy (wyspowe, przy innych torach): płyta betonowa 0,77 m nad główką szyny z jasną krawędzią;

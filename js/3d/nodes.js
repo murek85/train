@@ -27,7 +27,7 @@ import {
 	   (ok. 1500 obiektów: ok. 20 ms procesora na klatkę na stacji). Nasza okluzja bierze dane z tekstury ekranu
 	   i uniformów klatki, światła – z węzłów świateł (odświeżane osobno): obserwator tworzony bez nich – obiekty
 	   odświeżane tylko przy zmianie (porównanie stanu), w paczkach – wcale. Wyjątek: materiały z naszymi referencjami
-	   reference('value', …, U) w grupie obiektu (szyby, woda, szyny, horyzont, opady) – jak dotąd w każdej klatce (listy
+	   reference('value', …, U) w grupie obiektu (szyby, woda, horyzont, opady) – jak dotąd w każdej klatce (listy
 	   węzłów do odświeżania wypełniane po zbudowaniu shadera – sprawdzane przy pierwszym użyciu). Referencje Three
 	   (parametry cieni świateł – grupa wspólna) i węzły obiektu (macierz świata) obserwator porównuje sam. */
 	const setupObserver0 = NodeMaterial.prototype.setupObserver;
@@ -1235,16 +1235,19 @@ import {
 	/* główki szyn nie węższe niż ok. 1 piksel (world.js railPxMat): wierzchołki na boki wg atrybutu aRail o tyle, by
 	   połowa szerokości była co najmniej pół piksela z odległości od kamery rysującej przebieg (cameraPosition – dawniej
 	   kamera gracza z uniformu: w części widoków nie ta, szyny jako szerokie pasy); kamera ortograficzna (mapy cieni) –
-	   bez poszerzania; najwyżej 0,12 m (U – World.RAIL_U) */
-	const railHooks = (U) => {
-		const pxk = reference('value', 'float', U.uRailPxK);
+	   bez poszerzania; najwyżej 0,12 m (U – World.RAIL_U). half / max / tag – inne cienkie bryły (przewody sieci:
+	   promień kilku mm, real-env.js wireMat) */
+	let railPxk = null;
+	const railHooks = (U, half = 0.036, max = 0.12, tag = 'railpx') => {
+		// (uniform klatki – renderGroup; dawniej reference(): pełne odświeżenie co klatkę każdego obiektu z szynami i przewodami)
+		const pxk = railPxk || (railPxk = shared(U.uRailPxK, 0));
 		const aRail = Fn((builder) => (builder.geometry.hasAttribute('aRail') ? attribute('aRail', 'vec3') : vec3(0)))();
 		return {
-			tag: 'railpx',
+			tag,
 			vertex: () => {
 				const wp = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz;
 				const persp = cameraProjectionMatrix.element(2).w.negate(); // 1 – perspektywa, 0 – ortograficzna
-				const ex = clamp(length(cameraPosition.sub(wp)).mul(pxk).mul(0.5).sub(0.036), 0, 0.12).mul(persp);
+				const ex = clamp(length(cameraPosition.sub(wp)).mul(pxk).mul(0.5).sub(half), 0, max).mul(persp);
 				positionLocal.addAssign(aRail.mul(ex));
 			},
 		};

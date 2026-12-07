@@ -60,6 +60,28 @@ test('ruch na linii: spóźniony gracz zatrzymuje pociąg za sobą – zdarzenie
 	}
 });
 
+test('ruch na linii: pociąg z przeciwka nie znika na początku trasy na oczach gracza stojącego na pierwszej stacji', () => {
+	const route = real('gliwice-katowice', { emu: 'EN76', n: 1 });
+	const tt = buildTimetable(route);
+	const traffic = new Traffic(route, { level: 3, seed: 11, timetable: tt });
+	const sim = new Sim(route, { czuwak: false, timetable: tt, traffic });
+	sim.ss[0].extra = 1200; // odjazd 20 min po czasie – pociągi z przeciwka dojeżdżają do początku trasy
+	const was = new Map(traffic.trains.map((t) => [t.id, t.gone]));
+	let waited = 0;
+	for (let i = 0; sim.status === 'running' && i < 400000; i++) {
+		autopilot(sim);
+		sim.update(0.05);
+		sim.events.length = 0;
+		for (const t of traffic.trains) {
+			if (t.dir < 0 && t.active && t.v === 0 && t.s < -200) waited++;
+			if (t.gone && !was.get(t.id) && t.dir < 0) assert.ok(sim.st.pos - sim.L >= t.s + 2500, `#${t.id} zniknął ${Math.round(sim.st.pos - sim.L - t.s)} m od gracza`);
+			was.set(t.id, t.gone);
+		}
+	}
+	assert.equal(sim.status, 'ended', sim.failReason);
+	assert.ok(waited > 0, 'pociąg z przeciwka czekał na końcu trasy');
+});
+
 test('blokada liniowa: semafor „stój” przed zajętym odstępem, pociąg gracza staje przed nim', () => {
 	// towarowy gracza (bez postojów) dogania osobowy przed sobą
 	const route = real('rybnik-katowice', { loco: 'ET22', cars: Array.from({ length: 14 }, () => ({ t: 'Eaos' })) });

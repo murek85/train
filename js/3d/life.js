@@ -126,7 +126,10 @@ import * as THREE from 'three';
 					const d = t.lane(x);
 					if (Math.abs(d) < 2 || (lane && !Number.isNaN(lane(x)) && Math.abs(d - lane(x)) < 2)) hits++;
 				}
-				return hits < 2;
+				/* na powierzchni tylko tor ciągnący się co najmniej 500 m w obie strony od środka peronu: wagony poza końcami toru
+				   są ukryte, więc na krótkim torze (stacje: 100–450 m) pociąg wyrastał i znikał wagon po wagonie na środku stacji;
+				   w tunelu (!quiet) końce toru są w tunelu – bez zmian */
+				return hits < 2 && (!t.quiet || (t.stop - t.sA >= 500 && t.sB - t.stop >= 500));
 			});
 			this.locals = tracks.map((t, k) => ({ ...t, eA: Math.max(t.sA, t.stop - 800), eB: Math.min(t.sB, t.stop + 800), k, state: 'idle', wait: t.quiet ? (t.through ? 40 : 10) + Math.random() * 120 : 10 + k * 25 + Math.random() * 20, dir: k % 2 ? -1 : 1, model: null, s: 0, v: 0 }));
 		}
@@ -245,7 +248,8 @@ import * as THREE from 'three';
 			const keep = all.filter((t) => this.models.has(t.id) && dist(t) < 2400).sort((a, b) => dist(a) - dist(b));
 			const fresh = all.filter((t) => !this.models.has(t.id) && dist(t) < 2200).sort((a, b) => dist(a) - dist(b));
 			for (const t of fresh) {
-				if (keep.length < lim) { keep.push(t); continue; }
+				// do 1,5 km zawsze z modelem, ponad limit – dawniej przy kilku pociągach blisko kolejny był niewidoczny i wyskakiwał nagle
+				if (keep.length < lim || dist(t) < 1500) { keep.push(t); keep.sort((a, b) => dist(a) - dist(b)); continue; }
 				const far = keep[keep.length - 1];
 				if (dist(far) > 1200 && dist(t) < dist(far)) { keep[keep.length - 1] = t; keep.sort((a, b) => dist(a) - dist(b)); }
 			}

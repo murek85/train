@@ -4,6 +4,26 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.4',
+			date: '7 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Rozjazdy z prawdziwym kształtem części: iglice z profilem szyny, krzyżownice z dziobem i szynami skrzydłowymi, kierownice z odgiętymi końcami; szyny przerwane w krzyżownicach.',
+					'Iglice ułożone zgodnie z drogą pociągu, latarka zwrotnicowa pokazuje kierunek; zimą grzałki i stopiony śnieg przy iglicach.',
+					'Przy torze: łubki na stykach, złącza izolowane i czujniki liczników osi przy semaforach, kontenery SRK przy stacjach, korytka kablowe, ścieżka służbowa, korytka ściekowe w przekopach, słupki na nasypach.',
+				]],
+				['Sieć trakcyjna', [
+					'Przewody jako cienkie rurki z jasnym, wytartym spodem przewodu jezdnego; przewód wzmacniający na szczytach słupów.',
+					'Na szlaku słupy betonowe z izolatorami kompozytowymi i tabliczkami numerów, na stacjach kratowe.',
+					'Izolatory sekcyjne i odłączniki przy stacjach; nad rozjazdami przewody krzyżują się, z rurką ślizgową.',
+				]],
+				['Ruch na linii', [
+					'Pociąg z przeciwka nie znika już na oczach gracza stojącego na pierwszej stacji.',
+					'Pociągi w pobliżu (do 1,5 km) zawsze widoczne; na krótkich torach stacji pociąg nie wyrasta wagon po wagonie.',
+				]],
+			],
+		},
+		{
 			version: '0.59.3',
 			date: '17 listopada 2026',
 			groups: [

@@ -4,6 +4,43 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.4 – 7 grudnia 2026
+
+Tor i sieć trakcyjna z bliska (plan `PLAN-TOR-SIEC.md`, kroki 1–9) oraz poprawki ruchu na linii.
+
+### Tor (`js/3d/real-env.js`, `js/3d/world.js`)
+- Rozjazdy (`buildEnvSwitches`): iglice z profilem szyny (przy ostrzu węższe i niższe, przylegają do opornicy), płyty
+  ślizgowe, zamknięcia; krzyżownice ostre – blok z szynami skrzydłowymi, rozwarte – blok z kierownicą; kierownice
+  z odgiętymi końcami; iglice rozjazdów krzyżowych z profilem. Bryły scalone w 2 siatki na kawałek.
+- Przerwy w tokach przy krzyżownicach rozjazdów, skrzyżowań i rozjazdów krzyżowych (`envFrogGaps`, `envGapCuts`,
+  `World.cutRows`) – szyny torów z mapy i toru pociągu.
+- Iglice wg drogi pociągu gracza (odsunięta – 14 cm), latarka zwrotnicowa obrócona przy jeździe na bok; zimą grzałki
+  i mokra plama w obrębie iglic; kabel od szafki ogrzewania do napędu.
+- Wyposażenie (`buildEnvTrackEquip`, `buildEnvTracks`): łubki co 30 m na torach z podkładami drewnianymi, złącza
+  izolowane 3 m przed semaforami, czujniki liczników osi 4 m za nimi ze skrzynką i kablem, kontenery SRK przy głowicach
+  stacji, korytka kablowe przy torach z mapy na stacjach.
+- Otoczenie (`buildTrackside`): ścieżka służbowa, betonowe korytka ściekowe w przekopach, słupki betonowe na wysokim
+  nasypie; skarpa za krawędzią korony ciemniejsza (`ballastTint`).
+
+### Sieć trakcyjna (`buildEnvCatenary`, `envWireSupports`, `js/3d/nodes.js`)
+- WebGPU: przewód jezdny, lina nośna i wieszaki jako rurki o 6 ścianach z min. ok. 1 piksel (`railHooks`, rozmiar piksela
+  jako uniform klatki w `renderGroup`); spód przewodu jezdnego jasny (kolor w wierzchołkach). WebGL bez zmian.
+- Przewód wzmacniający na izolatorze na szczycie słupów toru pociągu.
+- Słupy betonowe wirowane na szlaku (opaski, daszek, izolatory kompozytowe, tabliczka numeru), kratowe na stacjach,
+  bramkach i kotwieniach.
+- Izolatory sekcyjne 150 m przed i za peronami stacji z rozjazdami, odłączniki sekcyjne z napędem na najbliższym słupie.
+- Nad rozjazdami: przewód toru odbiegającego zawieszony też na słupie przed ostrzem – krzyżuje się z przewodem toru
+  zasadniczego, z rurką ślizgową.
+
+### Ruch na linii (`js/traffic.js`, `js/3d/life.js`)
+- Pociąg z przeciwka nie znika na początku trasy, gdy gracz stoi na pierwszej stacji (czeka, aż gracz odjedzie) – test.
+- Pociągi do 1,5 km zawsze z modelem (dawniej ponad limit kolejny wyskakiwał nagle); na powierzchni pociągi tylko na
+  torach ciągnących się min. 500 m w obie strony (na krótkich wyrastały wagon po wagonie).
+
+### Wydajność
+Pomiar w przeglądarce (Gliwice – Katowice, jakość wysoka, pociąg stoi) wobec 0.59.3: kabina 77,5 → 75,5 FPS, przy torze
+92 → 90, z góry nad stacją 90 → 90, kamera za pociągiem 80 → 77 – w granicach kilku procent.
+
 ## 0.59.3 – 17 listopada 2026
 
 Okna i drzwi jadącego pociągu bez smug okluzji.

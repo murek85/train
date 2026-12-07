@@ -1052,14 +1052,74 @@ import { BundleGroup } from 'three/webgpu';
 			mesh.userData.fine = true;
 			group.add(mesh);
 		}
+		/* otoczenie toru na szlaku (teren bez zmian – części na nim): w przekopie betonowe korytka ściekowe po obu stronach
+		   (4,05–4,55 m od osi, ścianki 14 cm), poza przekopem po lewej ścieżka służbowa z ubitej ziemi (3,6–4,6 m; po prawej
+		   korytka kablowe) – tylko gdzie teren przy podsypce jest płaski (do 0,5 m od poziomu torowiska); co 2 m */
+		buildTrackside(group, s0, s1) {
+			const r = this.route, near = (s, list, a, b, m) => list.some((x) => s > a(x) - m && s < b(x) + m);
+			const free = (s, D) => !(near(s, r.bridges || [], (b) => b.from, (b) => b.to, 8) || near(s, r.tunnels || [], (t) => t.from, (t) => t.to, 12)
+				|| (r.crossings || []).some((c) => Math.abs((c.pos !== undefined ? c.pos : c) - s) < 14) || near(s, r.stations || [], (st) => st.platformStart, (st) => st.platformEnd, 40)
+				|| (this.env && (this.envTrackGap(s, D) < 3 || this.envOccupied(s, D, 0.6))));
+			const kind = (s, e) => {
+				const base = R.heightAt(r, s) - 1.0, t = this.terrainY(s, e * 4.3);
+				if (Math.abs(t - base) > 0.5 || !free(s, e * 4.3)) return 0;
+				return this.terrainY(s, e * 6.5) > base + 0.6 ? 2 : e < 0 ? 1 : 0; // 2 – przekop (korytko), 1 – ścieżka
+			};
+			const out = { 1: [], 2: [] };
+			const P = (s, d, dy) => { R.sidePoint(r, s, d, tp); return [tp.x, this.terrainY(s, d) + dy, tp.z]; };
+			const PROF = { 1: [[3.6, 0.03], [4.6, 0.03]], 2: [[4.05, 0], [4.05, 0.14], [4.12, 0.14], [4.12, 0.03], [4.48, 0.03], [4.48, 0.14], [4.55, 0.14], [4.55, 0]] };
+			for (const e of [-1, 1]) {
+				for (let s = Math.floor(s0 / 2) * 2; s < s1; s += 2) {
+					const k = kind(s + 1, e);
+					if (!k || kind(s, e) !== k || kind(s + 2, e) !== k) continue;
+					const pr = PROF[k];
+					for (let j = 0; j + 1 < pr.length; j++) {
+						const a = P(s, e * pr[j][0], pr[j][1]), b = P(s, e * pr[j + 1][0], pr[j + 1][1]), c = P(s + 2, e * pr[j + 1][0], pr[j + 1][1]), d = P(s + 2, e * pr[j][0], pr[j][1]);
+						// ściany na zewnątrz (prawa strona: a, b, c – do góry; lewa – kolejność odwrócona)
+						if (e > 0) out[k].push(...a, ...b, ...c, ...a, ...c, ...d); else out[k].push(...a, ...c, ...b, ...a, ...d, ...c);
+					}
+				}
+			}
+			// słupki betonowe co 20 m przy krawędzi korony na wysokim nasypie (teren 6,5 m od osi ponad 1,2 m niżej)
+			const posts = [];
+			for (const e of [-1, 1]) for (let s = Math.ceil(s0 / 20) * 20 + 10; s < s1; s += 20) {
+				if (this.terrainY(s, e * 6.5) < R.heightAt(r, s) - 2.2 && free(s, e * 3.4)) { R.sidePoint(r, s, e * 3.4, tp); posts.push(new T.Matrix4().makeTranslation(tp.x, this.terrainY(s, e * 3.4) + 0.4, tp.z).scale(new T.Vector3(0.14, 0.9, 0.14))); }
+			}
+			if (posts.length) {
+				const pm = new T.InstancedMesh(GEO.box, World.materials().sleeper, posts.length);
+				posts.forEach((m, i) => pm.setMatrixAt(i, m));
+				pm.userData.fine = true;
+				group.add(pm);
+			}
+			const mats = { 1: World.pathM || (World.pathM = NS.util.matS('#8a7d6a', { roughness: 0.95, surf: 'dirt' })), 2: World.materials().trough };
+			for (const k of [1, 2]) {
+				if (!out[k].length) continue;
+				const geo = new T.BufferGeometry();
+				geo.setAttribute('position', new T.Float32BufferAttribute(out[k], 3));
+				geo.computeVertexNormals();
+				const m = new T.Mesh(geo, mats[k]);
+				m.receiveShadow = true;
+				group.add(m);
+			}
+		}
 		/* odcień podsypki w odległości o (m) od osi toru: między szynami ciemniejsza, zatłuszczona (smar, pył z wagonów),
 		   przy szynach rdzawa (pył z hamulców i szyn), na ramionach i skarpach czysta; c – wynik (T.Color) */
 		static ballastTint(o, c) {
 			const a = Math.abs(o);
 			if (a < 0.55) return c.setRGB(0.6, 0.55, 0.49);
 			if (a < 0.95) return c.setRGB(0.64, 0.5, 0.39);
+			// skarpa za krawędzią korony (2,15 m) – zwietrzała, ciemniejsza: wyraźna krawędź korony
+			if (a > 2.2) return c.setRGB(0.84, 0.82, 0.78);
 			const t = Math.min(1, (a - 0.95) / 0.8);
 			return c.setRGB(0.64 + 0.36 * t, 0.5 + 0.5 * t, 0.39 + 0.61 * t);
+		}
+		// wstęga (ribbon z listą wierszy rows, n kolumn) bez trójkątów między wierszami na początku i końcu przerwy (cuts – [s0, s1])
+		static cutRows(geo, n, rows, cuts) {
+			const gap = (i) => cuts.some(([a, b]) => rows[i] >= a - 1e-4 && rows[i + 1] <= b + 1e-4);
+			const src = geo.index.array, keep = [];
+			for (let k = 0; k < src.length; k += 3) if (!gap(Math.floor(Math.min(src[k], src[k + 1], src[k + 2]) / n))) keep.push(src[k], src[k + 1], src[k + 2]);
+			geo.setIndex(keep);
+			return geo;
 		}
 		/* atrybut aRail dla wstęgi szyny (ribbon: wiersze po n kolumn w poprzek, od lewej): kierunek od pierwszej do
 		   ostatniej kolumny (w poziomie) × strona kolumny (lewa połowa −1, prawa +1) */
@@ -1267,10 +1327,12 @@ import { BundleGroup } from 'three/webgpu';
 			}
 			yield;
 
-			// podsypka: korona, ramiona i skarpy (ziarno kamieni w shaderze)
+			/* podsypka: korona, ramiona i skarpy (ziarno kamieni w shaderze); między szynami i pod nimi (do 0,95 m od osi)
+			   tłuczeń prawie do wierzchu podkładów (−0,21 m – podkład wystaje ok. 4 cm; dawniej −0,29 – podkłady jak klocki
+			   położone na płaskiej podsypce), ku krawędzi korony niżej */
 			const bal = (d) => {
 				const a = Math.abs(d);
-				return a < 1.75 ? -0.29 : a < 2.15 ? -0.31 : -0.31 - (a - 2.15) * 0.48;
+				return a < 0.96 ? -0.21 : a < 1.75 ? -0.29 : a < 2.15 ? -0.31 : -0.31 - (a - 2.15) * 0.48;
 			};
 			// (kolumny przy szynach i między nimi – pasy zabrudzenia w kolorach wierzchołków, World.ballastTint)
 			const balC = new T.Color(), IN = [-0.95, -0.75, -0.55, 0, 0.55, 0.75, 0.95];
@@ -1284,14 +1346,23 @@ import { BundleGroup } from 'three/webgpu';
 			group.add(ballast);
 			if (this.season === 'winter') this.buildTrackDrifts(group, s0, s1);
 			// szyny: profil (stopka, szyjka, główka) – rdzawe boki, błyszcząca wytarta główka
-			const PROF = [[-0.075, -0.2], [-0.0749, -0.185], [-0.012, -0.17], [-0.0119, -0.05], [-0.036, -0.04], [-0.0359, -0.004]];
-			const prof = PROF.concat(PROF.slice().reverse().map(([d, y]) => [-d, y]));
+			const prof = World.RAIL_PROF;
 			for (const rd of r.double && !this.env ? [-0.75, 0.75, SECOND - 0.75, SECOND + 0.75] : [-0.75, 0.75]) {
 				const ys = new Map(prof.map(([d, y]) => [rd + d, y]));
-				const body = new T.Mesh(this.ribbon(s0, s1, 4, prof.map(([d]) => rd + d), (s, d, h, rel) => h + (ys.get(rel) || 0)), M.railSide);
+				// przerwy przy krzyżownicach rozjazdów z mapy (envGapCuts): wiersze wstęgi na końcach przerw, trójkąty między nimi usunięte
+				const cuts = this.env ? this.envGapCuts(s0, rd, 1, 0, s1 - s0) : [];
+				let rows = 4;
+				if (cuts.length) {
+					rows = [];
+					for (let s = s0; s < s1; s += 4) rows.push(s);
+					for (const [a, b] of cuts) rows.push(s0 + a, s0 + b);
+					rows = [...rows, s1].sort((x, y) => x - y).filter((s, i, A) => !i || s - A[i - 1] > 1e-3);
+				}
+				const cut = (geo, n) => (cuts.length ? World.cutRows(geo, n, rows, cuts.map(([a, b]) => [s0 + a, s0 + b])) : geo);
+				const body = new T.Mesh(cut(this.ribbon(s0, s1, rows, prof.map(([d]) => rd + d), (s, d, h, rel) => h + (ys.get(rel) || 0)), prof.length), M.railSide);
 				body.receiveShadow = true;
 				group.add(body);
-				group.add(new T.Mesh(World.railAttr(this.ribbon(s0, s1, 4, [rd - 0.036, rd + 0.036], (s, d, h) => h), 2), M.rail));
+				group.add(new T.Mesh(World.railAttr(cut(this.ribbon(s0, s1, rows, [rd - 0.036, rd + 0.036], (s, d, h) => h), 2), 2), M.rail));
 			}
 			// podkłady betonowe z przytwierdzeniami szyn
 			const sleeperStep = 0.6;
@@ -1327,6 +1398,7 @@ import { BundleGroup } from 'three/webgpu';
 			group.add(sleepers, clips);
 			yield;
 			this.buildCableTrough(group, s0, s1);
+			this.buildTrackside(group, s0, s1);
 
 			// sieć trakcyjna – cecha linii, nie pociągu; trasa rzeczywista: zawsze (sieć nad torami z mapy wg ich danych,
 			// nad torem pociągu – na odcinkach z siecią)
@@ -5755,6 +5827,11 @@ import { BundleGroup } from 'three/webgpu';
 	   nie (water.js). reflLayer – świat gry (scene.js; świat audytu bez tego) */
 	World.NOREFL_LAYER = 4;
 	World.RAIL_U = { uRailPxK: { value: 0 } }; // szyny min. 1 piksel (railPxMat)
+	// profil szyny [odsunięcie od osi szyny, wysokość pod główką] – stopka, szyjka, główka (tor pociągu i tory z mapy)
+	World.RAIL_PROF = (() => {
+		const P = [[-0.075, -0.2], [-0.0749, -0.185], [-0.012, -0.17], [-0.0119, -0.05], [-0.036, -0.04], [-0.0359, -0.004]];
+		return P.concat(P.slice().reverse().map(([d, y]) => [-d, y]));
+	})();
 	World.PEOPLE = PEOPLE; // kolory ubrań i skóry ludzi (tłum na peronach z mapy – real-env.js)
 	World.SKIN = SKIN; // kolumny siatki terenu (odsunięcia od osi), wiersze co 4 m
 })();
