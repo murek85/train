@@ -4,6 +4,35 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.10 – 8 grudnia 2026
+
+### Poprawka: czerwona poświata nocą (`js/3d/scene.js`)
+- Nocą (np. 23:00) teren, drzewa i domy pod rudoczerwonym welonem, mocniejszym w stronę, gdzie zaszło słońce. Mgła
+  wysokościowa efektów (`post-gpu.js`, też `post.js`) dokłada ku słońcu `sunColor × toSun × 0,35`, a scene.js
+  podawał barwę słońca z palety bez przyciemnienia – pod horyzontem ciemnoczerwoną (1; 0,14; 0,04), przy toSun ok. 0,76
+  w jego azymucie. Teraz `atmoSun` = barwa słońca × smoothstep(−0,1; 0,02; e) – zachód bez zmian, w nocy zero.
+- Sprawdzone: z wyłączonym księżycem scena czarna z latarniami (dawniej cała czerwona).
+
+### Poświata reflektorów (`js/3d/train.js`)
+- Duszki poświaty przednich reflektorów: własna miękka tekstura `glowSoft` (spadek wg exp(−7r²), zero na brzegu) i 1,1 m
+  zamiast 2 m. Wspólna `glowTexture` (płaski środek, liniowy brzeg) dawała przy 2 m szarobiałe tarcze z wyraźną
+  krawędzią na całym czole. Pozostałe poświaty (semafory, latarnie, iskry) bez zmian.
+
+### Słabsza łuna miasta (`js/3d/sky-gpu.js` `skyColor`, mgła)
+- W kopule (i w mapie otoczenia – światło rozproszone) łuna przy horyzoncie ×0,5, wyżej ×0,05 (dawniej ×1,15 i ×0,15,
+  zanik do 0,35 zamiast 0,25) – szeroki brązowy pas nad horyzontem i rudy odcień otoczenia w mieście. W mgle ×0,3
+  (dawniej 0,6) – w tej samej proporcji do nieba przy horyzoncie. Tylko WebGPU; WebGL bez zmian.
+
+### Poprawka: „Destroyed texture … used in a submit” (`js/3d/post-gpu.js`, `scene.js`)
+- Zaraz po starcie jazdy (jakość średnia i wysoka) setki błędów WebGPU na sekundę: zniszczona tekstura RGBA16F
+  o połowie rozmiaru płótna w wysyłce `renderContext_6/7`. To bufor okluzji `aoBlurTarget`: bufory efektów budowane
+  przed `renderer.init()`, materiały świata wiązały teksturę przy kompilacji, a pierwsze rysowanie do celu odtwarzało
+  ją w Three (rozmiar celu jeszcze nieznany) – obiekty bez pełnego odświeżenia i paczki trzymały zniszczoną.
+- `initAo`: `renderer.initRenderTarget(aoBlurTarget)` zaraz po `init()` (scene.js `gpuInit`, `post.init()`) i przy
+  każdej przebudowie buforów – tekstura GPU w docelowym rozmiarze, zanim zwiąże ją jakikolwiek materiał.
+- Zmiana rozmiaru okna: `refreshBindings` od razu w `resize` (dawniej dopiero po narysowaniu klatki – jeden błąd
+  na każdą zmianę rozmiaru).
+
 ## 0.59.9 – 8 grudnia 2026
 
 Maska zajętości terenu (drzewa, trawa) bez przebudowy przy kamerze daleko od pociągu.

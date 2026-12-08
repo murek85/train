@@ -4,6 +4,18 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.10',
+			date: '8 grudnia 2026',
+			groups: [
+				['Poprawki', [
+					'Noc znów ciemna: zniknęła czerwonawa poświata na polach, drzewach i domach (zamglenie barwiło się od słońca schowanego pod horyzontem).',
+					'Słabsza łuna miasta nad horyzontem – zamiast szerokiego brązowego pasa tylko delikatna smuga przy ziemi.',
+					'Reflektory pociągu nocą z miękką, małą poświatą – bez wielkich szarych tarcz zasłaniających czoło.',
+					'Okluzja otoczenia bez błędów WebGPU po starcie jazdy i po zmianie rozmiaru okna (konsola nie zapełnia się setkami komunikatów na sekundę).',
+				]],
+			],
+		},
+		{
 			version: '0.59.9',
 			date: '8 grudnia 2026',
 			groups: [

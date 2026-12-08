@@ -40,7 +40,16 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 		});
 		const prevVP = new THREE.Matrix4();
 		const half = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-		let aoValid = false, version = 0;
+		let aoValid = false, version = 0, aoInit = false;
+		/* tekstura GPU celu okluzji w docelowym rozmiarze, zanim zwiążą ją materiały świata (build albo zaraz po init()
+		   renderera – scene.js gpuInit): związana wcześniej, przy pierwszym rysowaniu do celu była odtwarzana (Three: rozmiar
+		   celu jeszcze nieznany), a obiekty bez pełnego odświeżenia trzymały zniszczoną („Destroyed texture used in a submit”
+		   setki razy na sekundę) */
+		const initAo = () => {
+			if (aoInit || !aoBlurTarget || !renderer.initialized) return;
+			renderer.initRenderTarget(aoBlurTarget);
+			aoInit = true;
+		};
 		let sceneTarget, aoTarget, aoBlurTarget, raysA, raysB, finishTarget, aaTarget, taaTarget, histTarget, ssrTarget;
 		const mips = [];
 		// węzły tekstur (wartości podmieniane po zmianie rozmiaru buforów)
@@ -62,6 +71,8 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 			   renderera) – nowa tekstura w miejsce zwolnionej nie docierała do nich („zniszczona tekstura użyta w wysyłce”) */
 			if (aoBlurTarget) aoBlurTarget.setSize(hw, hh);
 			else aoBlurTarget = new RenderTarget(hw, hh, half);
+			aoInit = false;
+			initAo();
 			aoValid = false;
 			mips.length = 0;
 			for (let i = 0; i < LEVELS; i++) mips.push(new RenderTarget(Math.max(1, width >> (i + 1)), Math.max(1, height >> (i + 1)), half));
@@ -450,6 +461,7 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 
 		const v3 = new THREE.Vector3(), fw = new THREE.Vector3();
 		return {
+			init: initAo,
 			/* numer przebudowy buforów: materiały (okluzja w kontekście renderera) wskazują teksturę bufora AO, a paczki
 			   rysowania trzymają powiązania z chwili nagrania – po przebudowie (zmiana rozmiaru, TAA) paczki od nowa (scene.js),
 			   inaczej „zniszczona tekstura użyta w wysyłce” */
