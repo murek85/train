@@ -4,6 +4,21 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.5',
+			date: '7 grudnia 2026',
+			groups: [
+				['Obraz', [
+					'Barwy bliższe zdjęciu: bledsze, zimowe niebo, chmury i jasne miejsca bez przepaleń, mniej przesycona zieleń.',
+					'Cienie z półcieniem jak od prawdziwego słońca: ostre przy podstawie, coraz bardziej rozmyte dalej od przedmiotu, który rzuca cień.',
+					'Oddal stopniowo blednie w kolor nieba – dalekie domy i lasy w lekkiej mgiełce zamiast nagłej szarej ściany.',
+				]],
+				['Otoczenie', [
+					'Gęsta trawa wokół kamery: łąki i skarpy przy torze pokryte kępami, blisko gęsto, dalej rzadziej (jakość średnia i wysoka).',
+					'Kwiaty łąkowe wiosną i latem: wrotycz, krwawnik, chabry, wyka i jaskry – płatami, najwięcej na poboczach przy torze.',
+				]],
+			],
+		},
+		{
 			version: '0.59.4',
 			date: '7 grudnia 2026',
 			groups: [

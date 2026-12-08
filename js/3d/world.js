@@ -437,6 +437,7 @@ import { BundleGroup } from 'three/webgpu';
 			for (const ch of this.chunks.values()) this.dropChunk(ch);
 			this.chunks.clear();
 			this.zones = [];
+			if (this.grassField) { this.grassField.tiles.clear(); this.grassField.key = ''; }
 		}
 
 		dropChunk(ch) {
@@ -2466,8 +2467,166 @@ import { BundleGroup } from 'three/webgpu';
 			const material = patch(new T.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: T.DoubleSide, vertexColors: true, roughness: 0.95, color: '#ffffff' }), 'grass');
 			// (atlas w szarościach – liniowo ok. 0,17: kolor egzemplarza × 5,5 daje jasność dawnych kęp)
 			material.color.multiplyScalar(5.5);
-			World.GC = { geos: [geo([0, 1, 3]), geo([2, 0, 1])], material };
+			World.GC = { geos: [geo([0, 1, 3]), geo([2, 0, 1])], material, geo };
 			return World.GC;
+		}
+
+		/* kwiaty łąkowe z kart (pole trawy, WebGPU): atlas textures/foliage/flowers_color (tools/flowers.py – wrotycz,
+		   krwawnik, chaber z wyką, jaskier; barwy własne), te same bryły 3 kart co kępy: odmiana żółta (wrotycz, jaskier)
+		   i biało-fioletowa (krwawnik, chaber) */
+		static flowerCards() {
+			if (World.FC) return World.FC;
+			const GC = World.grassCards();
+			const tex = new T.TextureLoader().load('textures/foliage/flowers_color.webp');
+			tex.colorSpace = T.SRGBColorSpace;
+			tex.anisotropy = 8;
+			const material = patch(new T.MeshStandardMaterial({ map: tex, alphaTest: 0.4, side: T.DoubleSide, vertexColors: true, roughness: 0.9, color: '#ffffff' }), 'grass');
+			World.FC = { geos: [GC.geo([0, 3, 0]), GC.geo([1, 2, 1])], material };
+			return World.FC;
+		}
+
+		/* Czy w punkcie (s, d) rośnie kępa trawy – reguły wspólne dla kęp kawałków (buildGrass) i pola trawy wokół kamery
+		   (updateGrassField); clump – próg szumu skupisk (większy – rzadziej, plamami). */
+		grassOk(s, d, seed, clump) {
+			if (this.eff(d) < 4.4) return false;
+			// bez trawy na peronach, ulicach i podwórkach miasteczek, drogach przy przystankach i na pastwiskach
+			const st = this.route.stations.some((x) => {
+				const big = x.type !== 'halt';
+				const e = big ? 160 : 100;
+				if (s > x.platformStart - 30 && s < x.platformEnd + 30 && d > -16 && d < 16) return true;
+				return !this.env && s > x.platformStart - e && s < x.platformEnd + e && d > (big ? 28 : 22) && d < (big ? 215 : 135);
+			}) || this.zones.some((z) => s > z.sA - 2 && s < z.sB + 2 && d > z.dA - 2 && d < z.dB + 2);
+			if (st || this.dip(s, d) > 1.2 || this.sandK(s, d) > 0.3) return false;
+			if (this.env) {
+				// trasa rzeczywista: trawa na terenach zielonych, rzadko na osiedlach, wcale na placach i w budynkach
+				const ak = this.areaAt(s, d);
+				// tereny kolejowe: rzadkie chwasty; place handlowe i woda – bez trawy
+				if ((ak === 6 && hash(seed + 0.53) > 0.2) || ak === 7 || ak === 9 || (ak === 5 && hash(seed + 0.47) > 0.35) || this.inBuilding(s, d) || this.onRoad(s, d)) return false;
+			}
+			const f = this.field(s, d);
+			if (f && !f.border) return false;
+			if (this.route.crossings.some((x) => Math.abs(s - x.pos) < 5)) return false;
+			// kępy rosną skupiskami
+			return vnoise(s * 0.15 + 3, d * 0.15) >= clump;
+		}
+
+		/* Macierz kępy w (s, d) do m4 i kolor do tmpColor; zwraca odmianę (0 / 1 – druga siatka kart). Zostawia: tp (punkt),
+		   grassQ (obrót), grassK (skala), grassY (wysokość terenu). */
+		grassXform(s, d, seed, GC, m4) {
+			const q = this.grassQ || (this.grassQ = new T.Quaternion());
+			const G = this.grassTmp || (this.grassTmp = { p: new T.Vector3(), sc: new T.Vector3(), up: new T.Vector3(0, 1, 0) });
+			R.sidePoint(this.route, s, d, tp);
+			const y = this.terrainY(s, d);
+			const k = 0.55 + hash(seed + 0.9) * 0.6;
+			q.setFromAxisAngle(G.up, hash(seed + 0.1) * 6.28);
+			const dry = vnoise(s * 0.02 + 7, d * 0.02);
+			const sh = 0.85 + hash(seed + 0.5) * 0.3;
+			const gc = this.seasonGreen((0.3 + dry * 0.22) * sh, (0.5 + dry * 0.06) * sh, 0.18 * sh);
+			// (karty: kępa ok. 0,55–1 m szeroka, 0,4–0,7 m wysoka)
+			if (GC) m4.compose(G.p.set(tp.x, y + 0.5 * k * 0.75 - 0.03, tp.z), q, G.sc.set(k * 1.05, k * 0.75, k * 1.05));
+			else m4.compose(G.p.set(tp.x, y + 0.5 * k * 0.8, tp.z), q, G.sc.set(k * 1.6, k * 0.8, k * 1.6));
+			tmpColor.setRGB(gc[0], gc[1], gc[2], T.SRGBColorSpace);
+			this.grassK = k;
+			this.grassY = y;
+			return hash(seed + 0.44) < 0.5 ? 1 : 0;
+		}
+
+		/* Pole trawy wokół kamery (WebGPU, jakość średnia i wysoka): kafle 8 × 8 m w układzie toru (s, d), gęstość wg
+		   odległości od kamery – do 25 m 4 kępy/m², do 60 m 1, do 100 m 0,3 (średnia: zasięg ×0,5); kandydaci kafla w stałej
+		   kolejności – rzadszy poziom to początek listy gęstszego (kępy nie przeskakują przy zmianie odległości). Kafle
+		   liczone w limicie ok. 2 ms na klatkę, najbliższe najpierw; dwie siatki instancji (odmiany kart) przepisywane, gdy
+		   zmieni się zestaw kafli. Dokłada się do kęp kawałków (buildGrass). */
+		grassFieldOn() {
+			return !!(NS.gpu && World.opt.grassCards !== false && this.density >= 0.8 && this.route);
+		}
+
+		updateGrassField(cs, cd) {
+			const on = this.grassFieldOn();
+			const F = this.grassField || (this.grassField = { tiles: new Map(), key: '', meshes: null, season: null });
+			if (F.season !== this.season) { F.tiles.clear(); F.key = ''; F.season = this.season; } // (kolory i kwiaty wg pory roku)
+			if (!on) {
+				if (F.meshes) for (const m of F.meshes) m.visible = false;
+				return;
+			}
+			const GC = World.grassCards(), FC = World.flowerCards(), TS = 8, CAP = 24000;
+			if (!F.meshes) {
+				// siatki: 0, 1 – kępy trawy (odmiany kart), 2, 3 – kwiaty (żółte, biało-fioletowe)
+				F.meshes = [...GC.geos.map((g) => [g, GC.material]), ...FC.geos.map((g) => [g, FC.material])].map(([g, mat]) => {
+					const m = new T.InstancedMesh(g, mat, CAP);
+					m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+					m.setColorAt(0, tmpColor.setRGB(1, 1, 1));
+					m.instanceColor.setUsage(T.DynamicDrawUsage);
+					m.count = 0;
+					m.frustumCulled = false; // (położenia zmieniają się z kamerą)
+					m.receiveShadow = true;
+					m.layers.set(World.NOREFL_LAYER);
+					this.scene.add(m);
+					return m;
+				});
+			}
+			for (const m of F.meshes) m.visible = true;
+			const RK = this.density >= 1 ? 1 : 0.5, R2 = 100 * RK;
+			const dens = Math.min(1.15, this.density);
+			const want = (dist) => (dist < 25 * RK ? 4 : dist < 60 * RK ? 1 : dist < R2 ? 0.3 : 0) * TS * TS * dens;
+			const s0 = Math.floor((cs - R2) / TS), s1 = Math.floor((cs + R2) / TS);
+			const d0 = Math.floor((cd - R2) / TS), d1 = Math.floor((cd + R2) / TS);
+			const need = [];
+			for (let i = s0; i <= s1; i++) {
+				for (let j = d0; j <= d1; j++) {
+					const dist = Math.hypot((i + 0.5) * TS - cs, (j + 0.5) * TS - cd) - TS * 0.7;
+					const n = Math.round(want(Math.max(0, dist)));
+					// tylko na zbudowanych kawałkach (bez terenu kępy wisiałyby w pustce)
+					if (n > 0 && this.chunks.has(Math.floor(((i + 0.5) * TS) / C))) need.push([i, j, n, dist]);
+				}
+			}
+			need.sort((a, b) => a[3] - b[3]);
+			// kafle poza zasięgiem – precz
+			for (const [key, tl] of F.tiles) if (tl.i < s0 - 1 || tl.i > s1 + 1 || tl.j < d0 - 1 || tl.j > d1 + 1) F.tiles.delete(key);
+			const t0 = performance.now(), m4 = new T.Matrix4(), G = this.grassTmp || (this.grassTmp = { p: new T.Vector3(), sc: new T.Vector3(), up: new T.Vector3(0, 1, 0) });
+			const bloom = this.season === 'summer' || this.season === 'spring' || !this.season;
+			let changed = false, sig = '';
+			for (const [i, j, n] of need) {
+				const key = i + ',' + j;
+				let tl = F.tiles.get(key);
+				if (!tl) F.tiles.set(key, (tl = { i, j, gi: 0, items: [[], [], [], []] }));
+				if (tl.gi < n && performance.now() - t0 < 2) {
+					for (; tl.gi < n; tl.gi++) {
+						const seed = i * 7919.13 + j * 104.729 + tl.gi * 0.6131;
+						const s = (i + hash(seed)) * TS, d = (j + hash(seed + 0.27)) * TS;
+						if (!this.grassOk(s, d, seed, 0.12)) continue;
+						const v = this.grassXform(s, d, seed, GC, m4);
+						tl.items[v].push(tl.gi, ...m4.elements, tmpColor.r, tmpColor.g, tmpColor.b);
+						// kwiaty wiosną i latem: płatami (szum), częściej na poboczach przy torze; obok kępy
+						if (bloom && hash(seed + 0.71) < Math.max(0, vnoise(s * 0.035 + 21, d * 0.035) - 0.42) * 1.4 + (Math.abs(d) < 14 ? 0.07 : 0)) {
+							const h = 0.55 + hash(seed + 0.83) * 0.45, y = this.grassY;
+							m4.compose(G.p.set(tp.x + 0.15, y + 0.5 * h - 0.02, tp.z - 0.1), this.grassQ, G.sc.set(h * 0.8, h, h * 0.8));
+							const b = 0.85 + hash(seed + 0.91) * 0.2;
+							tl.items[hash(seed + 0.37) < 0.5 ? 2 : 3].push(tl.gi, ...m4.elements, b, b, b);
+						}
+					}
+					changed = true;
+				}
+				sig += key + ':' + Math.min(n, tl.gi) + ';';
+			}
+			if (!changed && sig === F.key) return;
+			F.key = sig;
+			// przepisanie siatek: z każdego kafla kępy o numerze kandydata poniżej wymaganej liczby
+			F.meshes.forEach((m, v) => {
+				const A = m.instanceMatrix.array, Cc = m.instanceColor.array;
+				let c = 0;
+				for (const [i, j, n] of need) {
+					const tl = F.tiles.get(i + ',' + j), L = tl.items[v];
+					for (let o = 0; o < L.length && c < CAP; o += 20) {
+						if (L[o] >= n) break;
+						for (let e = 0; e < 16; e++) A[c * 16 + e] = L[o + 1 + e];
+						Cc[c * 3] = L[o + 17]; Cc[c * 3 + 1] = L[o + 18]; Cc[c * 3 + 2] = L[o + 19];
+						c++;
+					}
+				}
+				m.count = c;
+				m.instanceMatrix.needsUpdate = true;
+				m.instanceColor.needsUpdate = true;
+			});
 		}
 
 		// Kępy trawy i kwiaty na łąkach przy torze (gęsto blisko, rzadziej dalej); nie na polach, piasku i drogach.
@@ -2485,7 +2644,8 @@ import { BundleGroup } from 'three/webgpu';
 			const flowers = new T.InstancedMesh(G.flower, M.flower, Math.round(N * 0.08));
 			tufts.count = flowers.count = 0;
 			tufts.userData.fine = flowers.userData.fine = true;
-			const m4 = new T.Matrix4(), q = new T.Quaternion(), sc = new T.Vector3(), p3 = new T.Vector3(), up = new T.Vector3(0, 1, 0);
+			const m4 = new T.Matrix4(), sc = new T.Vector3(), p3 = new T.Vector3();
+			const fieldOn = this.grassFieldOn(); // kwiaty z kart w polu trawy (updateGrassField) – bez kwiatów-brył
 			const FL = [[1, 1, 1], [1, 0.85, 0.2], [0.75, 0.45, 0.95], [0.95, 0.3, 0.3], [0.45, 0.6, 1]];
 			for (let i = 0; i < N; i++) {
 				if (i % 1000 === 999) yield;
@@ -2493,42 +2653,15 @@ import { BundleGroup } from 'three/webgpu';
 				const s = s0 + hash(seed) * C;
 				const side = hash(seed + 0.3) < 0.5 ? -1 : 1;
 				const d = side * (4.2 + Math.pow(hash(seed + 0.6), 2.0) * 50);
-				if (this.eff(d) < 4.4) continue;
-				// bez trawy na peronach, ulicach i podwórkach miasteczek, drogach przy przystankach i na pastwiskach
-				const st = this.route.stations.some((x) => {
-					const big = x.type !== 'halt';
-					const e = big ? 160 : 100;
-					if (s > x.platformStart - 30 && s < x.platformEnd + 30 && d > -16 && d < 16) return true;
-					return !this.env && s > x.platformStart - e && s < x.platformEnd + e && d > (big ? 28 : 22) && d < (big ? 215 : 135);
-				}) || this.zones.some((z) => s > z.sA - 2 && s < z.sB + 2 && d > z.dA - 2 && d < z.dB + 2);
-				if (st || this.dip(s, d) > 1.2 || this.sandK(s, d) > 0.3) continue;
-				if (this.env) {
-					// trasa rzeczywista: trawa na terenach zielonych, rzadko na osiedlach, wcale na placach i w budynkach
-					const ak = this.areaAt(s, d);
-					// tereny kolejowe: rzadkie chwasty; place handlowe i woda – bez trawy
-					if ((ak === 6 && hash(seed + 0.53) > 0.2) || ak === 7 || ak === 9 || (ak === 5 && hash(seed + 0.47) > 0.35) || this.inBuilding(s, d) || this.onRoad(s, d)) continue;
-				}
-				const f = this.field(s, d);
-				if (f && !f.border) continue;
-				if (this.route.crossings.some((x) => Math.abs(s - x.pos) < 5)) continue;
-				// kępy rosną skupiskami
-				if (vnoise(s * 0.15 + 3, d * 0.15) < 0.25) continue;
-				R.sidePoint(this.route, s, d, tp);
-				const y = this.terrainY(s, d);
-				const k = 0.55 + hash(seed + 0.9) * 0.6;
-				q.setFromAxisAngle(up, hash(seed + 0.1) * 6.28);
-				const dry = vnoise(s * 0.02 + 7, d * 0.02);
-				const sh = 0.85 + hash(seed + 0.5) * 0.3;
-				const gc = this.seasonGreen((0.3 + dry * 0.22) * sh, (0.5 + dry * 0.06) * sh, 0.18 * sh);
-				// (karty: kępa ok. 0,55–1 m szeroka, 0,4–0,7 m wysoka; druga odmiana – co druga kępa)
-				const tm = tufts2 && hash(seed + 0.44) < 0.5 ? tufts2 : tufts;
-				if (GC) m4.compose(p3.set(tp.x, y + 0.5 * k * 0.75 - 0.03, tp.z), q, sc.set(k * 1.05, k * 0.75, k * 1.05));
-				else m4.compose(p3.set(tp.x, y + 0.5 * k * 0.8, tp.z), q, sc.set(k * 1.6, k * 0.8, k * 1.6));
+				if (!this.grassOk(s, d, seed, 0.25)) continue;
+				const v = this.grassXform(s, d, seed, GC, m4);
+				const tm = tufts2 && v ? tufts2 : tufts;
+				const y = this.grassY, k = this.grassK; // (tp – punkt kępy z grassXform)
 				tm.setMatrixAt(tm.count, m4);
-				tm.setColorAt(tm.count++, tmpColor.setRGB(gc[0], gc[1], gc[2], T.SRGBColorSpace));
+				tm.setColorAt(tm.count++, tmpColor);
 				// kwiaty – wiosną i latem
-				if ((this.season === 'summer' || this.season === 'spring' || !this.season) && hash(seed + 0.71) < 0.08 && flowers.count < flowers.instanceMatrix.count) {
-					m4.compose(p3.set(tp.x + 0.05, y + 0.85 * k, tp.z), q, sc.set(1, 0.7, 1));
+				if (!fieldOn && (this.season === 'summer' || this.season === 'spring' || !this.season) && hash(seed + 0.71) < 0.08 && flowers.count < flowers.instanceMatrix.count) {
+					m4.compose(p3.set(tp.x + 0.05, y + 0.85 * k, tp.z), this.grassQ, sc.set(1, 0.7, 1));
 					flowers.setMatrixAt(flowers.count, m4);
 					const fc = FL[Math.floor(hash(seed + 0.33) * FL.length)];
 					flowers.setColorAt(flowers.count++, tmpColor.setRGB(fc[0], fc[1], fc[2], T.SRGBColorSpace));
@@ -5263,7 +5396,9 @@ import { BundleGroup } from 'three/webgpu';
 				World.M.normals.offset.y = (this.time * 0.011) % 1;
 			}
 
-			this.updateLod(free ? this.streamS : this.toTrack(this.viewPos.x, this.viewPos.z, front).s);
+			const vt = this.toTrack(this.viewPos.x, this.viewPos.z, free ? this.streamS : front);
+			this.updateLod(free ? this.streamS : vt.s);
+			this.updateGrassField(vt.s, vt.d);
 			if (this.treePoolDirty) this.updateTreePool();
 			if (sim.tempLimits && sim.tempLimits.length) this.syncTempBoards(sim);
 			const blink = Math.floor(this.time / 0.45) % 2;

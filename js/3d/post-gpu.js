@@ -6,7 +6,7 @@
    - promienie słońca: jasne niebo wokół słońca (gdzie nic go nie zasłania) rozmyte promieniście ku słońcu – jasność
      z obrazu nieba (chmury przy słońcu zasłaniają, prześwity i rozświetlone brzegi chmur dają smugi);
    - wykończenie: mgła wysokościowa (całka gęstości malejącej z wysokością wzdłuż promienia, cieplejsza ku
-     słońcu), promienie, bloom, ekspozycja, ACES (dopasowanie Hilla), nasycenie i odcień cieni / świateł, sRGB, kontrast,
+     słońcu), promienie, bloom, ekspozycja, AgX, nasycenie i odcień cieni / świateł, sRGB, kontrast,
      winieta, szum przeciw pasmom; na końcu FXAA, gdy w ustawieniach jest wygładzanie.
    Scena bez MSAA: WebGPU nie scala głębi wielu próbek, a z głębi biorą okluzja, mgła i promienie – wygładza FXAA.
    Renderer: bez własnego tone mappingu i konwersji barw (scene.js) – wykończenie zapisuje gotowe sRGB na płótno.
@@ -17,7 +17,7 @@ import {
 	Fn, float, vec2, vec3, vec4, uniform, texture, uv, select, mix, smoothstep, step, max, min, clamp, pow, exp, abs, dot,
 	cross, normalize, length, fract, sin, cos, sqrt, dFdx, dFdy, screenCoordinate, getViewPosition, getScreenPosition,
 	If, sign, acos, positionWorld, positionView, screenUV, cameraPosition, distance, context, roughness, metalness,
-	normalView, positionViewDirection, reflect, renderGroup, floor, mod,
+	normalView, positionViewDirection, reflect, renderGroup, floor, mod, agxToneMapping,
 } from 'three/tsl';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 
@@ -309,13 +309,6 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 		})());
 
 		// ---------- wykończenie ----------
-		// ACES – dopasowanie Stephena Hilla (wejście i wyjście w liniowym sRGB); macierze jak w GLSL (kolumnami)
-		const mat3mul = (c, a, b, d) => vec3(a[0], a[1], a[2]).mul(c.x).add(vec3(b[0], b[1], b[2]).mul(c.y)).add(vec3(d[0], d[1], d[2]).mul(c.z));
-		const aces = (c0) => {
-			const c = mat3mul(c0, [0.59719, 0.076, 0.0284], [0.35458, 0.90834, 0.13383], [0.04823, 0.01566, 0.83777]).toVar();
-			const r = c.mul(c.add(0.0245786)).sub(0.000090537).div(c.mul(c.mul(0.983729).add(0.432951)).add(0.238081));
-			return clamp(mat3mul(r, [1.60475, -0.10208, -0.00327], [-0.53108, 1.10813, -0.07276], [-0.07367, -0.00605, 1.07602]), 0, 1);
-		};
 		const srgb = (c) => mix(c.mul(12.92), pow(c, vec3(1 / 2.4)).mul(1.055).sub(0.055), step(0.0031308, c));
 		const finishMat = material(Fn(() => {
 			const st = uv().toVar();
@@ -340,7 +333,8 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 			c.assign(mix(c, haze, fogK));
 			c.addAssign(T.raysB.sample(st).rgb.mul(U.raysOn));
 			c.addAssign(T.bloom.sample(st).rgb.mul(U.bloomStrength).mul(U.bloomOn));
-			c.assign(aces(c.mul(U.exposure)));
+			// AgX zamiast ACES: ACES przesycał niebo i zieleń, przepalał jasne do żółtej bieli – AgX jak zdjęcie (bledsze niebo, chmury z rysunkiem)
+			c.assign(agxToneMapping(c, U.exposure));
 			// gradacja: nasycenie, odcień cieni i świateł
 			const l = dot(c, vec3(0.2126, 0.7152, 0.0722)).toVar();
 			c.assign(mix(vec3(l), c, mix(1.0, U.saturation, U.grade)));

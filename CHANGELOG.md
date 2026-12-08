@@ -4,6 +4,39 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.5 – 7 grudnia 2026
+
+Obraz bliżej zdjęcia (tylko WebGPU; WebGL bez zmian).
+
+### Mapowanie tonów (`js/3d/post-gpu.js`, `scene.js`)
+- AgX zamiast ACES (dopasowanie Hilla) w wykończeniu: ACES przesycał niebo i zieleń, jasne miejsca przepalał do żółtej
+  bieli; AgX (Three `agxToneMapping`) – bledsze niebo, chmury z rysunkiem. Bez efektów po renderowaniu – AgX renderera.
+  Porównane na zrzutach z ACES i Khronos Neutral (Neutral prawie jak ACES).
+
+### Cienie (`js/3d/nodes.js` `sunSoftShadow`)
+- PCSS w dwóch bliższych kaskadach: szukanie zasłaniających (6 próbek głębi przez `textureLoad`), półcień z tarczy słońca
+  (0,53°) i odległości od zasłaniającego, PCF 8 próbek; najmniej 0,7 teksela – cień przy podstawie ostry. Najdalsza
+  kaskada bez zmian.
+- Koszt: Gliwice, przy torze, jakość wysoka – 34,9 → 34,0 FPS (w granicach szumu).
+
+### Mgła (`js/3d/sky-gpu.js` `fogNode`)
+- Perspektywa powietrzna: zamglenie wykładnicze od kamery (1 − e^(−0,7·d/far): ok. 20% w fog.near, ok. 50% w fog.far)
+  złożone z dawną mgłą zasięgu (smoothstep near…far – pełna na krańcu świata). Dawniej do fog.near (np. 650 m) bez
+  zamglenia, potem szybko szaro. Kolor jak dotąd – niebo przy horyzoncie w kierunku patrzenia.
+
+### Pole trawy wokół kamery (`js/3d/world.js` `updateGrassField`; plan `PLAN-ROSLINNOSC.md`, krok 1)
+- Kafle 8 × 8 m w układzie toru wokół kamery: do 25 m 4 kępy/m², do 60 m 1, do 100 m 0,3 (jakość średnia – zasięg
+  × 0,5; niska i WebGL – bez pola); kandydaci kafla w stałej kolejności (rzadszy poziom = początek listy – kępy nie
+  przeskakują), liczone w limicie 2 ms na klatkę, tylko na zbudowanych kawałkach; dwie siatki instancji (odmiany kart).
+  Dokłada się do kęp kawałków. Reguły miejsca i wygląd kępy wspólne z `buildGrass` (`grassOk`, `grassXform`).
+- Koszt: procesor ok. 0,3 ms na klatkę (do 2,9 ms przy liczeniu nowych kafli); ok. 18–27 tys. kęp. A/B w jednym kadrze
+  (łąka przy Zabrzu) bez różnicy FPS – ale pomiar przy obciążonym komputerze (11–14 FPS), do powtórzenia.
+- Kwiaty łąkowe (krok 2): atlas `textures/foliage/flowers_color.webp` rysowany w `tools/flowers.py` (wrotycz, krwawnik,
+  chaber i wyka, jaskier – barwy własne, bez plików źródłowych), karty jak kępy (`World.flowerCards`, dwie odmiany),
+  wiosną i latem obok kęp pola trawy – płatami z szumu, częściej do 14 m od toru. Przy polu trawy bez dawnych
+  kwiatów-brył. Pole liczone od nowa przy zmianie pory roku.
+- Koszt pola trawy z kwiatami (jakość średnia, łąka przy Zabrzu): 19,5 → 18,6 FPS (ok. 5%).
+
 ## 0.59.4 – 7 grudnia 2026
 
 Tor i sieć trakcyjna z bliska (plan `PLAN-TOR-SIEC.md`, kroki 1–9) oraz poprawki ruchu na linii.

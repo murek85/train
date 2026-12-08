@@ -481,7 +481,15 @@ import {
 				return fogTex.sample(vec2(atan(v.z, v.x).div(2 * PI).add(0.5), 0.5)).rgb;
 			})();
 			this.fogColor = fogColor;
-			this.fogNode = fog(fogColor, rangeFogFactor(u.fogNear, u.fogFar));
+			/* zamglenie: perspektywa powietrzna od kamery (wykładnicze, ok. 20% w fog.near, ok. 50% w fog.far – dalekie lasy
+			   i domy stopniowo bledną w kolor nieba przy horyzoncie) złożona z dawną mgłą zasięgu (smoothstep near…far – pełna
+			   na krańcu świata, bez pustki za ostatnim kawałkiem) */
+			const fogK = Fn(() => {
+				const d = length(positionWorld.sub(cameraPosition));
+				const aer = exp(d.mul(-0.7).div(u.fogFar)).oneMinus();
+				return aer.oneMinus().mul(rangeFogFactor(u.fogNear, u.fogFar).oneMinus()).oneMinus();
+			})();
+			this.fogNode = fog(fogColor, fogK);
 			scene.fogNode = this.fogNode;
 			this.skyToEq = new THREE.Matrix3();
 		}

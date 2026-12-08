@@ -14,7 +14,7 @@ import {
 	texture, varying, vertexColor, modelWorldMatrix, atan, asin, exp, int, instanceIndex, materialColor, normalLocal, reflector, select, mix, smoothstep, step, fract, floor, dFdx, dFdy, fwidth, length, normalize, dot, cross, reflect, pow, abs, max, min,
 	clamp, sin, cos, sign, positionWorld, positionLocal, positionGeometry, positionView, normalGeometry, normalViewGeometry,
 	faceDirection, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, diffuseColor, materialRoughness, materialMetalness, materialEmissive,
-	materialClearcoat, shadow, renderGroup, lights,
+	materialClearcoat, shadow, renderGroup, lights, screenCoordinate, interleavedGradientNoise, vogelDiskSample, textureLoad, ivec2,
 } from 'three/tsl';
 
 (function () {
@@ -179,6 +179,49 @@ import {
 	// (w miejscu użycia, nie jako funkcja shadera – uniformy w funkcjach z setLayout nie trafiają do WGSL)
 	const cloudShadow = (w) => cloudAmount.mul(smoothstep(cloudThr, cloudThr.add(0.22), cloudCover(w.xz.div(1300).add(cloudOffset)))).oneMinus();
 
+	/* miękki cień słońca (PCSS) dla bliskich kaskad: półcień rośnie z odległością od zasłaniającego – tarcza słońca
+	   ok. 0,53° (promień półcienia ≈ 0,0047 × odległość): przewody sieci i daleki koniec cienia słupa rozmyte, podstawy
+	   ostre. Szukanie zasłaniających (6 próbek surowej głębi), potem PCF (8 próbek) o promieniu z odległości, od 0,7
+	   teksela (przy podstawie ostro; shadow.radius – tylko w najdalszej kaskadzie, bez PCSS). Mapa ortogonalna: głębia liniowa, metry = Δz × (far − near). */
+	function sunSoftShadow(l) {
+		const span = uniform(1).setGroup(renderGroup), inv = uniform(1).setGroup(renderGroup);
+		syncs.push(() => {
+			const c = l.shadow.camera;
+			span.value = c.far - c.near;
+			inv.value = 1 / Math.max(1e-3, c.right - c.left);
+		});
+		return Fn(({ depthTexture, shadowCoord, shadow: sh, depthLayer }) => {
+			// surowa głębia przez textureLoad – bez samplera (tekstura ma jeden sampler, porównujący – dla compare)
+			const raw = (uv) => {
+				const t = textureLoad(depthTexture, ivec2(clamp(uv, 0, 0.9999).mul(mapSize)));
+				t._samplerComparison = true; // wspólne powiązanie tekstury: sampler porównujący, gdy ten węzeł zbudowany pierwszy
+				return depthTexture.isArrayTexture ? t.depth(depthLayer) : t;
+			};
+			const tap = (uv) => {
+				const t = texture(depthTexture, uv);
+				return depthTexture.isArrayTexture ? t.depth(depthLayer) : t;
+			};
+			const mapSize = reference('mapSize', 'vec2', sh).setGroup(renderGroup);
+			const radius = reference('radius', 'float', sh).setGroup(renderGroup);
+			const texel = float(1).div(mapSize.x);
+			const z = shadowCoord.z;
+			const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718);
+			const search = max(float(0.14).mul(inv), radius.mul(texel).mul(1.5)); // zasłaniające do ok. 30 m nad podłożem
+			const sum = float(0).toVar(), cnt = float(0).toVar();
+			for (let k = 0; k < 6; k++) {
+				const d = raw(shadowCoord.xy.add(vogelDiskSample(k, 6, phi).mul(search))).x;
+				const b = step(d, z.sub(1e-5)); // d < z – zasłania
+				sum.addAssign(d.mul(b));
+				cnt.addAssign(b);
+			}
+			const dist = z.sub(sum.div(max(cnt, 1))).mul(span);
+			const r = max(texel.mul(0.7), min(dist.mul(0.0047).mul(inv), search));
+			let lit = float(0);
+			for (let k = 0; k < 8; k++) lit = lit.add(tap(shadowCoord.xy.add(vogelDiskSample(k, 8, phi.add(1.7)).mul(r))).compare(z));
+			return select(cnt.greaterThan(0), lit.mul(1 / 8), float(1));
+		});
+	}
+
 	/* Światła słońca (księżyca) – kaskady cieni (scene.js): każde światło liczy się tam, gdzie jego mapa jest pierwszą
 	   obejmującą piksel – waga 1 w głębi mapy, w pasie 8% przy brzegu maleje do 0 (reszta z następnej kaskady: przejście
 	   bez szwu, jak w GLSL); za ostatnią – bez cienia (wygaszanie w jej pasie brzegowym); obiekty bez cieni – tylko pierwsze.
@@ -217,6 +260,7 @@ import {
 			for (let k = 0; k < i; k++) rest = rest.mul(ins[k].oneMinus());
 			const use = ins[i].mul(rest);
 			const fallback = i === n - 1 ? rest.mul(ins[i].oneMinus()) : float(0);
+			if (i < 2) l.shadow.filterNode = sunSoftShadow(l);
 			l.shadow.shadowNode = use.mul(shadow(l)).add(fallback);
 		});
 	}

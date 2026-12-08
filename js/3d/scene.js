@@ -1,5 +1,5 @@
 /* Renderer 3D: scena Three.js, kamera nad pociągiem obracana za kierunkiem jazdy, słońce i księżyc według
-   godziny, niebo z chmurami, horyzont, pogoda, efekty po renderowaniu (ACES, bloom, okluzja), ustawienia
+   godziny, niebo z chmurami, horyzont, pogoda, efekty po renderowaniu (AgX, bloom, okluzja), ustawienia
    jakości, minimapa. */
 import * as THREE from 'three';
 import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute, InstancedBufferAttribute, LightsNode } from 'three/webgpu';
@@ -913,7 +913,7 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 			this.shadowKey = sk;
 			this.shadowQ = SHADOWQ[sk];
 			this.quality = q;
-			this.gl.toneMapping = q.post ? T.NoToneMapping : T.ACESFilmicToneMapping;
+			this.gl.toneMapping = q.post ? T.NoToneMapping : NS.gpu ? T.AgXToneMapping : T.ACESFilmicToneMapping;
 			// WebGPU z efektami: wykończenie zapisuje gotowe sRGB – bez konwersji renderera (płótno bez bufora pośredniego)
 			if (NS.gpu) this.gl.outputColorSpace = q.post ? T.LinearSRGBColorSpace : T.SRGBColorSpace;
 			const sq = this.shadowQ;
