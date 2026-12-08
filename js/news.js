@@ -4,6 +4,15 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.6',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Tłuczeń jak łamany granit i bazalt: szary z ciemnymi kamieniami zamiast piaskowego beżu, drobniejsze kamienie z cieniem po bokach.',
+				]],
+			],
+		},
+		{
 			version: '0.59.5',
 			date: '7 grudnia 2026',
 			groups: [

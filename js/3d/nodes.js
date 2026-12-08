@@ -448,20 +448,25 @@ import {
 	function gravelPattern(S) {
 		const wp = positionWorld.xz.toVar();
 		const pxg = length(fwidth(wp)).toVar();
-		const sa = gStones(wp.mul(11)).toVar(), sb = gStones(rot(wp, 0.8, -0.6, 0.6, 0.8).mul(6.5).add(17)).toVar();
-		const fa = nsm(0.02, 0.07, pxg.mul(11 * 0.3)).toVar(), fb = nsm(0.02, 0.07, pxg.mul(6.5 * 0.3)).toVar();
+		const sa = gStones(wp.mul(15)).toVar(), sb = gStones(rot(wp, 0.8, -0.6, 0.6, 0.8).mul(6.5).add(17)).toVar();
+		const fa = nsm(0.02, 0.07, pxg.mul(15 * 0.3)).toVar(), fb = nsm(0.02, 0.07, pxg.mul(6.5 * 0.3)).toVar();
 		const ea = smoothstep(0.0, 0.22, sa.y.sub(sa.x)).toVar(), eb = smoothstep(0.0, 0.28, sb.y.sub(sb.x)).toVar();
-		const stA = sa.z.mul(0.38).add(0.8).mul(mix(0.62, 1.0, ea));
-		const stB = sb.z.mul(0.32).add(0.82).mul(mix(0.66, 1.0, eb));
+		// kopułka: środek kamienia jaśniejszy, boki w cieniu – bryła zamiast płaskiej płytki
+		const stA = sa.z.mul(0.38).add(0.8).mul(mix(0.45, 1.0, ea)).mul(mix(1.1, 0.72, smoothstep(0.1, 0.5, sa.x)));
+		const stB = sb.z.mul(0.32).add(0.82).mul(mix(0.55, 1.0, eb));
 		const stone = mix(1, stA, fa).mul(mix(1, mix(1, stB, 0.55), fb));
-		const tint = mix(vec3(0.93, 0.94, 0.97), vec3(1.06, 1.0, 0.92), sb.z).toVar();
-		tint.assign(mix(tint, vec3(0.98, 0.84, 0.72), step(0.9, sa.z).mul(0.55).mul(fa)));
+		// tłuczeń łamany: granit szaroniebieski, co czwarty kamień grafitowy bazalt, nieliczne różowe skalenie
+		const tint = mix(vec3(0.9, 0.95, 1.05), vec3(1.02, 1.0, 0.96), sb.z).toVar();
+		tint.mulAssign(mix(1, mix(1, 0.62, step(sa.z, 0.25)), fa));
+		tint.assign(mix(tint, vec3(1.0, 0.86, 0.8), step(0.93, sa.z).mul(0.4).mul(fa)));
 		const farT = gNoise(wp.mul(2.3)).mul(0.6).add(gNoise(wp.mul(0.55)).mul(0.4));
 		const farC = vec3(farT.mul(0.24).add(0.86));
 		diffuseColor.rgb.mulAssign(mix(farC, tint.mul(stone), max(fa, 0.35)));
 		diffuseColor.rgb.mulAssign(gFbm(wp.mul(0.3)).mul(0.22).add(0.88));
-		diffuseColor.rgb.assign(mix(diffuseColor.rgb, diffuseColor.rgb.mul(vec3(0.8, 0.66, 0.54)), smoothstep(0.58, 0.82, gFbm(wp.mul(0.16).add(3))).mul(0.5)));
+		diffuseColor.rgb.assign(mix(diffuseColor.rgb, diffuseColor.rgb.mul(vec3(0.8, 0.66, 0.54)), smoothstep(0.58, 0.82, gFbm(wp.mul(0.16).add(3))).mul(0.3)));
 		diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), smoothstep(0.65, 0.85, gNoise(wp.mul(0.45).add(9))).mul(0.18)));
+		// granit i bazalt zamiast piaskowego beżu: odbarwienie w stronę chłodnej szarości (rdza przy szynach słabsza, ale została)
+		diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))).mul(vec3(0.94, 0.98, 1.06)), 0.4));
 		S.gH.assign(sa.x.oneMinus().mul(ea).mul(fa).mul(0.5).add(sb.x.oneMinus().mul(eb).mul(fb).mul(0.8)).mul(0.035));
 		S.gRough.assign(sa.z.sub(0.5).mul(0.03));
 	}

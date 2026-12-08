@@ -4,6 +4,18 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.6 – 8 grudnia 2026
+
+Tłuczeń – krok 2 z PLAN-TLUCZEN-KABINA.md, bez skanu (tylko WebGPU; WebGL bez zmian).
+
+### Kolor i kształt kamieni (`js/3d/nodes.js` `gravelPattern`)
+- Barwy kamieni: granit szaroniebieski, co czwarty kamień grafitowy bazalt, nieliczne różowe skalenie (dawniej ciepłe,
+  piaskowe odcienie); całość odbarwiona o 40% w stronę chłodnej szarości – brąz i rdza z kolorów wierzchołków
+  (`World.ballastTint`, wspólne z WebGL) słabsze, ale zostały; brązowe plamy rzadsze (0,5 → 0,3).
+- Kamienie mniejsze (komórki 1/11 → 1/15 m, ok. 6–7 cm), ciemniejsze szczeliny, środek kamienia jaśniejszy, boki
+  w cieniu – bryła zamiast płaskiej płytki.
+- Skan CC0 tłucznia łamanego (druga część kroku 2) – nie pobrany; paralaksa (krok 1) – następna.
+
 ## 0.59.5 – 7 grudnia 2026
 
 Obraz bliżej zdjęcia (tylko WebGPU; WebGL bez zmian).

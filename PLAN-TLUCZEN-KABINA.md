@@ -35,6 +35,8 @@ w 0.59.5 widać to mocniej), brak zużycia, krawędzie ostre, szyby idealnie czy
    jaśniejszy, stary ciemniejszy z rdzawym nalotem przy szynach (pył z hamowania), na stacjach olej między szynami.
    Skan CC0 tłucznia łamanego (ambientCG / Poly Haven – do decyzji) jako zestaw `ground/ballast` w tablicy gruntów,
    mieszany z wzorem proceduralnym (z bliska skan, dalej wzór – bez powtarzania kafla).
+   ✅ częściowo (0.59.6) Kolor bez skanu: granit/bazalt w `gravelPattern`, odbarwienie, mniejsze kamienie z cieniem
+   po bokach. Skan CC0 – nie pobrany (do decyzji).
 3. **Kamienie na brzegach.** Instancje drobnych kamieni (bryły ok. 12–20 trójkątów, 3–4 odmiany) wzdłuż krawędzi korony
    i stopy skarpy (nieregularny brzeg zamiast linii), kilka na końcach podkładów i między nimi przy szynach; `fine`, do
    ok. 60 m, w siatce instancji kawałka.
