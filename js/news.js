@@ -4,6 +4,15 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.9',
+			date: '8 grudnia 2026',
+			groups: [
+				['Wydajność', [
+					'Swobodna kamera daleko od pociągu: bez przycięć także przy drzewach i trawie wzdłuż ulic (ta sama przyczyna co w 0.59.8).',
+				]],
+			],
+		},
+		{
 			version: '0.59.8',
 			date: '8 grudnia 2026',
 			groups: [

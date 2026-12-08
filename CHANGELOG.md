@@ -4,6 +4,14 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.9 – 8 grudnia 2026
+
+Maska zajętości terenu (drzewa, trawa) bez przebudowy przy kamerze daleko od pociągu.
+
+### Wydajność – maska terenu (`js/3d/real-env.js` `envMaskSteps`)
+- Jak maski jezdni w 0.59.8: najwyżej 25 masek, usuwana najdawniej używana. Dawniej budowa maski usuwała maski dalsze niż
+  12 kawałków (2,4 km) – zapytania przy kamerze i przy pociągu daleko od niej wyrzucałyby sobie maski (ok. 6 ms na przebudowę).
+
 ## 0.59.8 – 8 grudnia 2026
 
 Swobodna kamera daleko od pociągu bez przycięć przy pociągach z przeciwka i ruchu ulicznym.

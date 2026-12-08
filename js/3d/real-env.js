@@ -1054,9 +1054,12 @@ import * as THREE from 'three';
 	   obrysy), wiadukty i mosty drogowe, tory z mapy; bit 2 – budynki (obrysy). Trawa, krzaki i drzewa nie rosną na
 	   jezdniach ani na torach, a korony nie wchodzą w budynki (envFit). Liczona raz na kawałek, potem odczyt O(1). */
 	const MASK_D = 560;
+	// pamięć masek: limit (ok. 0,22 MB na maskę; dawniej do 25) i licznik użycia – jak maski jezdni (envRoadMask)
+	const M_MAX = 25;
+	let mTick = 0;
 	World.prototype.envMask = function (c) {
 		const m = this.env.masks.get(c);
-		if (m) return m;
+		if (m) { m.used = ++mTick; return m; }
 		const g = this.envMaskSteps(c);
 		let r;
 		while (!(r = g.next()).done);
@@ -1067,7 +1070,13 @@ import * as THREE from 'three';
 	World.prototype.envMaskSteps = function* (c) {
 		const e = this.env;
 		if (e.masks.has(c)) return e.masks.get(c);
-		for (const k of e.masks.keys()) if (Math.abs(k - c) > 12) e.masks.delete(k);
+		/* najwyżej M_MAX masek, bez najdawniej używanej (dawniej usuwane dalsze niż 12 kawałków od budowanej – przy kamerze
+		   daleko od pociągu zapytania przy kamerze i przy pociągu wyrzucałyby sobie maski) */
+		while (e.masks.size >= M_MAX) {
+			let old = null, u = Infinity;
+			for (const [k, v] of e.masks) if ((v.used || 0) < u) { u = v.used || 0; old = k; }
+			e.masks.delete(old);
+		}
 		let tY = performance.now();
 		const W = 2 * MASK_D, mask = new Uint8Array(C * W);
 		const s0 = c * C;
@@ -1141,6 +1150,7 @@ import * as THREE from 'three';
 		/* maska mogła powstać w międzyczasie (wywołanie envMask z innego miejsca w trakcie przerwy) – ta sama treść,
 		   zostaje pierwsza */
 		if (e.masks.has(c)) return e.masks.get(c);
+		mask.used = ++mTick;
 		e.masks.set(c, mask);
 		return mask;
 	};
