@@ -52,6 +52,10 @@ w 0.59.5 widać to mocniej), brak zużycia, krawędzie ostre, szyby idealnie czy
 6. **Światło we wnętrzu.** Dziś wnętrze świeci prawie równo. Wypalić do wokseli (rozszerzenie `bakeWear`) widoczność
    nieba przez otwory szyb – kabina jasna od strony okien, ciemniejsza pod pulpitem, przy ścianie tylnej i pod sufitem;
    światło odbite od blatu i podłogi w ich kolorze (jedno odbicie z tej samej siatki wokseli). Sufit przestaje być biały.
+   ✅ częściowo (0.59.12) Widoczność nieba wypalona (`aWear.y`), światło wypełniające × 0,4. Bez odbicia od blatu.
+   Wnioski: wnętrze oświetla głównie punktowe światło wypełniające (`cab.fill`) – trzeba je zastąpić światłem
+   z widoczności nieba; sufit to ta sama powierzchnia co dach, więc cień dachu na nim nie działa (słońce przenika) –
+   osobna płaszczyzna sufitu albo przesunięcie w cieniu; plamy na suficie – więcej promieni albo gęstsza siatka.
 7. **Ekspozycja kabina / świat.** Jak w aparacie: wnętrze ciemniejsze, widok przez szybę jasny (dziś ekspozycja wnętrza
    ciągnie obraz do jednego poziomu). Stała różnica ekspozycji wnętrza i świata za szybą, łagodnie zmieniana z porą dnia
    (`scene.js` – kabina, `grade`).

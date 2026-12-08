@@ -1134,7 +1134,11 @@ import {
 	   okluzja (materiał z własną fakturą map). */
 	function cabMaterial(material, set, k = 0, nAmp = 1) {
 		const m = patch(material, 'indoor', { tex: set || 'ao' });
-		const ao = clamp(attr('aWear', 'vec2').x, 0, 1).mul(0.65).oneMinus().toVar(); // (wnętrze zamknięte – ściany blisko z każdej strony: słabiej niż na zewnątrz)
+		const wear = attr('aWear', 'vec2').toVar();
+		/* światło rozproszone wg widoczności nieba przez szyby (aWear.y – train.js bakeWear, sky): jasno przy oknach,
+		   ciemno pod pulpitem, przy ścianie tylnej i na suficie; bez atrybutu (y = 0) – bez zmian */
+		const skyK = select(wear.y.lessThan(0.01), float(1), mix(0.35, 1.5, smoothstep(0.02, 0.3, wear.y)));
+		const ao = clamp(wear.x, 0, 1).mul(0.65).oneMinus().mul(skyK).toVar(); // (wnętrze zamknięte – ściany blisko z każdej strony: słabiej niż na zewnątrz)
 		if (!set) {
 			const em = material.emissiveMap ? materialEmissive.mul(texture(material.emissiveMap).rgb) : materialEmissive;
 			nodeProps(m, { emissiveNode: em.mul(ao), aoNode: ao });

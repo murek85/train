@@ -1065,8 +1065,18 @@ import * as THREE from 'three';
 	})();
 	// wyniki wypiekania wg skrótu geometrii wagonu (ten sam wagon w kolejnym podglądzie / składzie – bez liczenia)
 	const aoCache = new Map();
-	// solid – przesłaniające (domyślnie nieprzezroczyste z zewnątrz pojazdu; kabina – cab.js: jej wnętrze)
-	function bakeWear(group, ao, solidFn) {
+	/* kierunki do widoczności nieba (sky – kabina): 32 w półkuli, gęściej blisko normalnej (ważone cosinusem) */
+	const SKY_DIRS = (() => {
+		const out = [], n = 32;
+		for (let k = 0; k < n; k++) {
+			const u = (k + 0.5) / n, ph = k * 2.39996, r = Math.sqrt(u);
+			out.push([r * Math.cos(ph), r * Math.sin(ph), Math.sqrt(1 - u)]);
+		}
+		return out;
+	})();
+	/* solid – przesłaniające (domyślnie nieprzezroczyste z zewnątrz pojazdu; kabina – cab.js: jej wnętrze); sky – w aWear.y
+	   widoczność nieba (0…1: część promieni, które wychodzą z siatki wokseli – przez szyby, bez trafienia) zamiast 1 */
+	function bakeWear(group, ao, solidFn, sky = false) {
 		group.updateMatrixWorld(true);
 		const inv = new T.Matrix4().copy(group.matrixWorld).invert(), M = new T.Matrix4();
 		const recv = [];
@@ -1077,7 +1087,9 @@ import * as THREE from 'three';
 			if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return;
 			const e = M.multiplyMatrices(inv, o.matrixWorld).elements;
 			// odbiorniki: własna geometria w układzie wagonu (bez obrotu i skali; przesunięcie wzdłuż wagonu dozwolone)
-			if (o.userData.ownGeometry && Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) + Math.abs(e[1]) + Math.abs(e[2]) + Math.abs(e[4]) + Math.abs(e[6]) + Math.abs(e[8]) + Math.abs(e[9]) + Math.abs(e[12]) + Math.abs(e[13]) < 1e-4) recv.push({ o, dz: e[14] });
+			// (inside – powłoka wnętrza kabiny, cab.js: normalne do środka, przesunięcie w pionie dozwolone)
+			const ins = !!o.userData.bakeInside;
+			if (o.userData.ownGeometry && Math.abs(e[0] - 1) + Math.abs(e[5] - 1) + Math.abs(e[10] - 1) + Math.abs(e[1]) + Math.abs(e[2]) + Math.abs(e[4]) + Math.abs(e[6]) + Math.abs(e[8]) + Math.abs(e[9]) + Math.abs(e[12]) + (ins ? 0 : Math.abs(e[13])) < 1e-4) recv.push({ o, dz: e[14], dy: ins ? e[13] : 0, ns: ins ? -1 : 1 });
 			if (!ao) return;
 			const g = o.geometry, pa = g.attributes.position.array, idx = g.index;
 			const cnt = idx ? idx.count : g.attributes.position.count;
@@ -1108,6 +1120,7 @@ import * as THREE from 'three';
 		const hv = new Int32Array(tris.buffer, 0, nt);
 		for (let k = 0; k < nt; k++) h = (Math.imul(h, 31) + hv[k]) | 0;
 		for (const { o } of recv) h = (Math.imul(h, 31) + o.geometry.attributes.position.count) | 0;
+		if (sky) h = (Math.imul(h, 31) + 7) | 0;
 		const hit = aoCache.get(h);
 		if (hit && hit.length === recv.length && hit.every((a, k) => a.length === recv[k].o.geometry.attributes.position.count * 2)) {
 			recv.forEach(({ o }, k) => put(o, hit[k].slice()));
@@ -1159,20 +1172,38 @@ import * as THREE from 'three';
 			}
 			return Math.min(0.92, (s / AO_DIRS.length) * 1.15);
 		};
+		// widoczność nieba: promień bez limitu kroków, aż do trafienia albo wyjścia z siatki
+		const skyVis = (px, py, pz, qx, qy, qz) => {
+			let tx, ty, tz;
+			if (Math.abs(qy) < 0.9) { tx = qz; ty = 0; tz = -qx; } else { tx = 0; ty = -qz; tz = qy; }
+			const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+			const bx = qy * tz - qz * ty, by = qz * tx - qx * tz, bz = qx * ty - qy * tx;
+			const sx = (px + qx * AO_START - x0) * iC, sy = (py + qy * AO_START - y0) * iC, sz = (pz + qz * AO_START - z0) * iC;
+			let s = 0;
+			for (const [dx, dy, dn] of SKY_DIRS) {
+				const rx = tx * dx + bx * dy + qx * dn, ry = ty * dx + by * dy + qy * dn, rz = tz * dx + bz * dy + qz * dn;
+				for (let st = 0; ; st++) {
+					const ix = Math.floor(sx + rx * st), iy = Math.floor(sy + ry * st), iz = Math.floor(sz + rz * st);
+					if (ix < 0 || iy < 0 || iz < 0 || ix >= nx || iy >= ny || iz >= nz) { s++; break; }
+					if (grid[iz * nxy + iy * nx + ix]) break;
+				}
+			}
+			return s / SKY_DIRS.length;
+		};
 		const out = [];
-		for (const { o, dz } of recv) {
+		for (const { o, dz, dy, ns } of recv) {
 			const g = o.geometry;
 			if (!g.attributes.normal) g.computeVertexNormals();
 			const pa = g.attributes.position.array, na = g.attributes.normal.array, n = g.attributes.position.count, a = new Float32Array(n * 2);
 			const seen = new Map();
 			for (let k = 0; k < n; k++) {
-				const px = pa[k * 3], py = pa[k * 3 + 1], pz = pa[k * 3 + 2] + dz, qx = na[k * 3], qy = na[k * 3 + 1], qz = na[k * 3 + 2];
+				const px = pa[k * 3], py = pa[k * 3 + 1] + dy, pz = pa[k * 3 + 2] + dz, qx = na[k * 3] * ns, qy = na[k * 3 + 1] * ns, qz = na[k * 3 + 2] * ns;
 				// ten sam punkt i normalna (wierzchołki powtórzone w siatkach scalonych) – liczony raz
 				const key = (Math.round(px * 400) * 73856093) ^ (Math.round(py * 400) * 19349663) ^ (Math.round(pz * 400) * 83492791) ^ (Math.round(qx * 20 + 20) * 2654435761) ^ (Math.round(qy * 20 + 20) * 40503) ^ (Math.round(qz * 20 + 20) * 977);
 				let v = seen.get(key);
-				if (v === undefined) { v = occl(px, py, pz, qx, qy, qz); seen.set(key, v); }
-				a[k * 2] = v;
-				a[k * 2 + 1] = 1;
+				if (v === undefined) { v = [occl(px, py, pz, qx, qy, qz), sky ? 0.02 + 0.98 * skyVis(px, py, pz, qx, qy, qz) : 1]; seen.set(key, v); } // (y ≥ 0,02: 0 – bez atrybutu, nodes.js cabMaterial)
+				a[k * 2] = v[0];
+				a[k * 2 + 1] = v[1];
 			}
 			put(o, a);
 			out.push(a.slice());

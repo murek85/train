@@ -212,7 +212,11 @@ import * as THREE from 'three';
 			own(inGlass);
 			// krople i śnieg na szybie widziane od środka (te same uniformy co szyba z zewnątrz)
 			if (model.glassU && NS.wetGlass) NS.wetGlass(inGlass, model.glassU);
-			const shell = new T.Mesh(spec ? spec.geo : car.bodyGeo, [wall, wall, wall, ceiling, inGlass, inGlass, own(new T.MeshBasicMaterial({ visible: false })), wall]);
+			/* WebGPU: własna kopia bryły – wypalana od środka (widoczność nieba przez szyby – train.js bakeWear, inside);
+			   wspólna z pudłem miała okluzję z zewnątrz */
+			const shellGeo = spec ? spec.geo : car.bodyGeo;
+			const shell = new T.Mesh(NS.gpu ? shellGeo.clone() : shellGeo, [wall, wall, wall, ceiling, inGlass, inGlass, own(new T.MeshBasicMaterial({ visible: false })), wall]);
+			if (NS.gpu) shell.userData.ownGeometry = shell.userData.bakeInside = true;
 			if (spec) shell.position.y = -spec.y; // bryła kabiny w układzie pojazdu (grupa podniesiona o spec.y)
 			else if (lift) shell.position.y = -lift;
 			g.add(shell);
@@ -577,7 +581,7 @@ import * as THREE from 'three';
 			g.traverse((o) => { if (o.isMesh && o.userData.ownGeometry) this.own.push(o.geometry); });
 			/* okluzja wypalona we wnętrzu (WebGPU – nodes.js cabMaterial): siatka wokseli z brył kabiny (nieprzezroczyste
 			   materiały wnętrza i ściany), z wierzchołków scalonych części; bez ekranów i lampek (materiały proste) */
-			if (NS.gpu && NS.bakeWear) NS.bakeWear(g, true, (m) => m && m.visible !== false && !m.transparent && (m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial));
+			if (NS.gpu && NS.bakeWear) NS.bakeWear(g, true, (m) => m && m.visible !== false && !m.transparent && (m.isMeshStandardMaterial || m.isMeshStandardNodeMaterial), true);
 			this.t = 0;
 			this.maxDial = Math.ceil(Math.round(model.train.vmax * 3.6) / 20) * 20 + 20;
 		}
@@ -615,7 +619,8 @@ import * as THREE from 'three';
 			for (const [m, base] of this.glow) m.emissiveIntensity = base * day;
 			// nocą wnętrze oświetla podświetlenie przyrządów i ekrany – światło wypełniające słabnie i przechodzi nad pulpit
 			const night = Math.min(1, Math.max(0, ((dark || 0) - 0.3) / 0.5));
-			this.fill.intensity = (0.8 + 2.7 * day * day) * (1 - 0.55 * night);
+			// (WebGPU: światło z okien głównie w materiałach – widoczność nieba wypalona, nodes.js cabMaterial; punktowe słabsze)
+			this.fill.intensity = (0.8 + 2.7 * day * day) * (1 - 0.55 * night) * (NS.gpu ? 0.4 : 1);
 			// lampa sufitowa w jeździe nocą zgaszona (klosz szary)
 			this.ceilingLamp.color.setRGB(0.81 - 0.6 * night, 0.81 - 0.6 * night, 0.784 - 0.58 * night, T.SRGBColorSpace);
 			this.fill.position.lerpVectors(this.fillDay, this.fillNight, night);

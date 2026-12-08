@@ -4,6 +4,15 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.12',
+			date: '8 grudnia 2026',
+			groups: [
+				['Kabina', [
+					'Wnętrze kabiny jaśniejsze przy oknach, ciemniejsze pod pulpitem i przy ścianie tylnej (dawniej oświetlone prawie równo).',
+				]],
+			],
+		},
+		{
 			version: '0.59.11',
 			date: '8 grudnia 2026',
 			groups: [

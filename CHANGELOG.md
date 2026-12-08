@@ -4,6 +4,20 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.12 – 8 grudnia 2026
+
+Kabina – krok 6 z PLAN-TLUCZEN-KABINA.md, wersja minimalna (tylko WebGPU; WebGL bez zmian).
+
+### Widoczność nieba we wnętrzu (`js/3d/train.js` `bakeWear`, `cab.js`, `nodes.js` `cabMaterial`)
+- Wypalanie okluzji kabiny liczy też widoczność nieba: 32 promienie z wierzchołka (ważone cosinusem) do wyjścia
+  z siatki wokseli – przez szyby (przezroczyste, nie przesłaniają); wynik w `aWear.y` (0,02…1, 0 – bez atrybutu).
+- Światło rozproszone i świecenie własne wnętrza × 0,35…1,5 wg widoczności nieba; punktowe światło wypełniające
+  w WebGPU słabsze (× 0,4) – dotąd oświetlało wnętrze prawie równo i przykrywało różnice.
+- Powłoka wnętrza (ściany, sufit) – własna kopia bryły pudła, wypalana od środka (odwrócone normalne, przesunięcie
+  kabiny w pionie); wspólna z pudłem miała okluzję z zewnątrz.
+- Znane ograniczenia: sufit i dach to ta sama powierzchnia – cień dachu na suficie nie działa, słońce częściowo
+  przenika; na dużych trójkątach sufitu plamy (32 promienie na wierzchołek). Ekspozycja kabina/świat (krok 7) – nie.
+
 ## 0.59.11 – 8 grudnia 2026
 
 Tłuczeń – krok 1 z PLAN-TLUCZEN-KABINA.md (tylko WebGPU; WebGL bez zmian).
