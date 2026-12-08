@@ -440,7 +440,8 @@ import {
 					c.addAssign(atmo.sunDisk(d).mul(u.skyK));
 					c.addAssign(atmo.nightSky(d).mul(u.nightK));
 				} else c.assign(mix(c, u.coverC, u.cover));
-				c.addAssign(u.city.mul(cityK === null ? smoothstep(0.0, 0.35, d.y.max(0)).oneMinus().add(0.15) : cityK));
+				// (łuna: przy horyzoncie ×0,5, wyżej ×0,05 – dawniej ×1,15 i ×0,15: brązowy pas nad horyzontem i rude światło otoczenia)
+				c.addAssign(u.city.mul(cityK === null ? smoothstep(0.0, 0.25, d.y.max(0)).oneMinus().mul(0.45).add(0.05) : cityK));
 				return c;
 			};
 			this.skyColor = skyColor;
@@ -467,10 +468,10 @@ import {
 			fogMat.fragmentNode = Fn(() => {
 				const az = uv().x.sub(0.5).mul(2 * PI);
 				const d = normalize(vec3(cos(az), 0.03, sin(az)));
-				/* nocą jak w trybie WebGL: łuna miasta w mgle ×0,6 (w kopule przy horyzoncie ×1,15 – w oddali dawała
+				/* nocą: łuna miasta w mgle ×0,3 (w kopule przy horyzoncie ×0,5; dawniej 0,6 i 1,15 – w oddali dawała
 				   czerwono-pomarańczową poświatę na drzewach) i ciemne, chłodne tło z palety nieba (fogNight) – atmosfera
 				   nocą jest prawie czarna, więc sama łuna barwiła mgłę */
-				return vec4(mix(skyColor(d, false, 0.6).add(u.fogNight), u.hazeC, u.hazeK), 1);
+				return vec4(mix(skyColor(d, false, 0.3).add(u.fogNight), u.hazeC, u.hazeK), 1);
 			})();
 			fogMat.depthTest = fogMat.depthWrite = false;
 			this.fogQuad = new QuadMesh(fogMat);

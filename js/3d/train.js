@@ -1375,8 +1375,16 @@ import * as THREE from 'three';
 			this.headlight.position.set(0, 1.8, -lead.len / 2);
 			this.headlight.target.position.set(0, -2, -lead.len / 2 - 60);
 			lead.group.add(this.headlight, this.headlight.target);
+			/* poświata reflektora: miękka (spadek jak krzywa Gaussa, do zera na brzegu) i mała – wspólna glowTexture ma płaski
+			   środek i liniowy brzeg, przy 2 m szarobiałe tarcze z wyraźną krawędzią zasłaniały całe czoło */
+			const soft = canvasTexture('glowSoft', 64, 64, (c, w) => {
+				const r = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2), e = Math.exp(-7);
+				for (let i = 0; i <= 10; i++) r.addColorStop(i / 10, `rgba(255,255,255,${((Math.exp(-7 * (i / 10) ** 2) - e) / (1 - e)).toFixed(3)})`);
+				c.fillStyle = r;
+				c.fillRect(0, 0, w, w);
+			});
 			this.headGlows = [-0.9, 0.9].map((x) => {
-				const g = sprite(glowTexture(), 2.0, 2.0, { additive: true, color: 0xfff2cc, fog: false });
+				const g = sprite(soft, 1.1, 1.1, { additive: true, color: 0xfff2cc, fog: false });
 				g.position.set(x, 1.55, -lead.len / 2 - 0.35);
 				g.material.opacity = 0;
 				lead.group.add(g);

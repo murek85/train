@@ -210,6 +210,7 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 					}
 				};
 				this.gpuInit = limits().then(() => this.gl.init()).then(() => {
+					this.post.init(); // (cel okluzji przed kompilacją materiałów – post-gpu.js initAo)
 					if (!/[?&]noshare/.test(location.search)) shareInstancing(this.gl); // (?noshare – bez wspólnych shaderów instancji, do porównań)
 					/* paczki (world.js bundleStatic) przy rysowaniu do bufora (efekty po renderowaniu): odtwarzane bez odświeżenia
 					   wspólnych uniformów (kamera) – obraz z nieaktualnej kamery; co najmniej odświeżenie współdzielone (tanie – jak
@@ -437,6 +438,10 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 			this.waterWind = new T.Vector2();
 			this.weatherKey = 'auto';
 			this.env = { zenith: new T.Color(), horizon: new T.Color(), ground: new T.Color('#3a4a2a'), sunDir: new T.Vector3(), sunColor: new T.Color() };
+			/* barwa słońca w mgle wysokościowej efektów (post-gpu.js / post.js – zamglenie ku słońcu): gaśnie pod horyzontem.
+			   Paleta nocą daje ciemnoczerwone „słońce” (1; 0,14; 0,04), a ku jego azymutowi mgła brała je w ok. 3/4 – czerwony
+			   welon na terenie o 23:00 */
+			this.atmoSun = new T.Color();
 			this.sunDir = new T.Vector3(0, 1, 0);
 			this.moonDir = new T.Vector3(0, 1, 0);
 			this.lightDir = new T.Vector3(0.3, 0.8, 0.4).normalize();
@@ -814,6 +819,7 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 				this.scene.traverse((o) => { if (o.isBundleGroup) o.needsUpdate = true; });
 				this.postVer = this.post.version;
 				this.rebundle(3);
+				if (NS.nodes && NS.nodes.refreshBindings) NS.nodes.refreshBindings(3); // (obiekty poza paczkami – też już w tej klatce)
 			}
 			this.camera.aspect = w / h;
 			this.camera.updateProjectionMatrix();
@@ -1925,7 +1931,7 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 					grade: 1,
 					time: this.time,
 					atmosphere: q.atmo
-						? { sunDir: this.sunDir, sunColor: this.env.sunColor, haze: this.scene.fog.color, base: this.focus.y - 8, density: 0.0012 + W.haze * 0.006, falloff: 0.05, rays }
+						? { sunDir: this.sunDir, sunColor: this.atmoSun.copy(this.env.sunColor).multiplyScalar(smoothstep(-0.1, 0.02, this.e)), haze: this.scene.fog.color, base: this.focus.y - 8, density: 0.0012 + W.haze * 0.006, falloff: 0.05, rays }
 						: null,
 				});
 			} else {
