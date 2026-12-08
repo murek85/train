@@ -1204,9 +1204,12 @@ import * as THREE from 'three';
 		e.lvlX.set(c, out);
 		return out;
 	};
+	// pamięć masek jezdni: limit (ok. 0,45 MB na maskę; dawniej do 25) i licznik użycia
+	const RM_MAX = 25;
+	let rmTick = 0;
 	World.prototype.envRoadMask = function (c) {
 		const m = this.env.rmasks.get(c);
-		if (m) return m;
+		if (m) { m.used = ++rmTick; return m; }
 		const g = this.envRoadMaskSteps(c);
 		let r;
 		while (!(r = g.next()).done);
@@ -1229,7 +1232,15 @@ import * as THREE from 'three';
 	};
 	World.prototype.envRoadMaskBuild = function* (c) {
 		const e = this.env;
-		for (const k of e.rmasks.keys()) if (Math.abs(k - c) > 12) e.rmasks.delete(k);
+		/* najwyżej RM_MAX masek, bez najdawniej używanej. Dawniej usuwane maski dalsze niż 12 kawałków od budowanej: przy
+		   swobodnej kamerze daleko od pociągu gracza wysokości pod pociągami z przeciwka (przy pociągu) i pod autami (przy
+		   kamerze) wyrzucały sobie maski co klatkę – 10–20 ms na przebudowę, do 100 ms procesora na klatkę */
+		while (e.rmasks.size >= RM_MAX) {
+			let old = null, u = Infinity;
+			for (const [k, v] of e.rmasks) if ((v.used || 0) < u) { u = v.used || 0; old = k; }
+			// (z danymi kawałka liczonymi razem z maską)
+			for (const m of [e.rmasks, e.rTrench, e.rCoreLo, e.rWalls]) if (m) m.delete(old);
+		}
 		const W = 2 * MASK_D, mask = new Int16Array(C * W).fill(-32768), s0 = c * C;
 		// najniższa jezdnia w komórce (32767 – brak): gdzie jezdnie różnią się o ponad 4 m, wyższa biegnie nad niższą
 		// (wiadukt drogowy nieoznaczony w danych) – teren w poziomie niższej, wyższa rysowana na swojej wysokości
@@ -1317,10 +1328,8 @@ import * as THREE from 'three';
 		if (!e.rBridged) e.rBridged = new Map();
 		e.rBridged.set(c, bridged);
 		if (!e.rTrench) e.rTrench = new Map();
-		for (const k of e.rTrench.keys()) if (Math.abs(k - c) > 12) e.rTrench.delete(k);
 		e.rTrench.set(c, trFlag);
 		if (!e.rCoreLo) e.rCoreLo = new Map();
-		for (const k of e.rCoreLo.keys()) if (Math.abs(k - c) > 12) e.rCoreLo.delete(k);
 		e.rCoreLo.set(c, coreLo);
 		/* Mury oporowe: jezdnia obok niższej (rampa wiaduktu nad ulicą w dole) – w pasie niższej jezdni do 7 m od krawędzi
 		   wyższej ponad 1,2 m niżej; przy końcach wiaduktów drogowych z mapy także rampa nad terenem (pomiar terenu ponad
@@ -1406,7 +1415,6 @@ import * as THREE from 'three';
 			}
 		}
 		if (!e.rWalls) e.rWalls = new Map();
-		for (const k of e.rWalls.keys()) if (Math.abs(k - c) > 12) e.rWalls.delete(k);
 		// łączenie odcinków muru (kolejne odcinki drogi, przerwy do 2,5 m) – bez pojedynczych płyt; najkrótsze (do 4 m) pominięte
 		const ws = walls.filter((w) => w.length > 0);
 		for (let merged = true; merged; ) {
@@ -1493,6 +1501,7 @@ import * as THREE from 'three';
 				}
 			}
 		}
+		mask.used = ++rmTick;
 		e.rmasks.set(c, mask);
 		return mask;
 	};

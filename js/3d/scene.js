@@ -1042,7 +1042,26 @@ import { WebGPURenderer, InstancedInterleavedBuffer, InterleavedBufferAttribute,
 			   (route.single): na odcinku jednotorowym – po torze pociągu gracza, na mijance – po torze bocznym, przejście
 			   przy rozjeździe (R.laneWeight) */
 			const rt = sim.route, lane = (s) => this.world.envLaneAt(s);
-			const laneY = (s) => this.world.envTrackY(s, this.world.envLaneAt(s), false, false) - R.heightAt(rt, s);
+			const laneY0 = (s) => this.world.envTrackY(s, this.world.envLaneAt(s), false, false) - R.heightAt(rt, s);
+			/* pamięć w siatce co 1 m (tor z mapy się nie zmienia): liczone dla każdego wagonu pociągu z przeciwka co klatkę –
+			   dawniej do 80 ms procesora na klatkę. Między węzłami liniowo; przy uskoku (> 2 cm) albo braku toru – dokładnie */
+			const laneMem = new Map();
+			const laneAt = (i) => {
+				let y = laneMem.get(i);
+				if (y === undefined) {
+					y = laneY0(i);
+					// (w trakcie budowy maski jezdni teren bywa liczony bez niej – wynik chwilowy, bez zapamiętania)
+					const busy = this.world.env && this.world.env.rmBusy;
+					if (busy && busy.size) return y;
+					if (laneMem.size > 200000) laneMem.clear();
+					laneMem.set(i, y);
+				}
+				return y;
+			};
+			const laneY = (s) => {
+				const i = Math.floor(s), a = laneAt(i), b = laneAt(i + 1);
+				return Number.isFinite(a) && Number.isFinite(b) && Math.abs(b - a) <= 0.02 ? a + (b - a) * (s - i) : laneY0(s);
+			};
 			this.life.laneRaw = this.life.laneRawY = null;
 			if (!this.world.env) this.life.lane = this.life.laneY = null;
 			else if (!rt.single) {

@@ -4,6 +4,15 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.8',
+			date: '8 grudnia 2026',
+			groups: [
+				['Wydajność', [
+					'Swobodna kamera daleko od pociągu: bez przycięć do 100–200 ms, gdy w pobliżu przejeżdża pociąg z przeciwka albo jadą auta.',
+				]],
+			],
+		},
+		{
 			version: '0.59.6',
 			date: '8 grudnia 2026',
 			groups: [

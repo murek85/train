@@ -4,6 +4,16 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.8 – 8 grudnia 2026
+
+Swobodna kamera daleko od pociągu bez przycięć przy pociągach z przeciwka i ruchu ulicznym.
+
+### Wydajność – maski jezdni (`js/3d/real-env.js` `envRoadMaskBuild`), wysokość toru pociągów z przeciwka (`js/3d/scene.js`)
+- Budowa maski jezdni kawałka (10–20 ms) usuwała maski dalsze niż 12 kawałków (2,4 km). Przy kamerze daleko od pociągu
+  gracza wysokości pod pociągami z przeciwka i pod autami przy kamerze wyrzucały sobie maski i liczyły je od nowa – do
+  100–200 ms procesora na klatkę. Teraz najwyżej 25 masek, usuwana najdawniej używana (razem z danymi wkopów i murów kawałka).
+- `life.laneY` / `laneRawY`: pamięć w siatce co 1 m z interpolacją (przy uskoku ponad 2 cm – dokładnie); różnica do 1 cm.
+
 ## 0.59.6 – 8 grudnia 2026
 
 Tłuczeń – krok 2 z PLAN-TLUCZEN-KABINA.md, bez skanu (tylko WebGPU; WebGL bez zmian).
