@@ -448,11 +448,31 @@ import {
 	function gravelPattern(S) {
 		const wp = positionWorld.xz.toVar();
 		const pxg = length(fwidth(wp)).toVar();
+		/* paralaksa do ok. 30 m (tylko poziome płaszczyzny – korona podsypki): promień od oka w głąb warstwy 3,5 cm
+		   (wysokość = odległość od krawędzi kamienia, F2 − F1 – ścianki jak u łamanego kamienia); pierwszy krok pod
+		   powierzchnią przesuwa całe próbkowanie wzoru – kamienie wypukłe także pod małym kątem, szczeliny zasłonięte */
+		const wP = positionWorld;
+		const ny = abs(normalize(cross(dFdx(wP), dFdy(wP))).y);
+		const V = normalize(cameraPosition.sub(wP)).toVar();
+		const pk = smoothstep(30, 18, length(cameraPosition.sub(wP))).mul(smoothstep(0.9, 0.97, ny)).toVar();
+		If(pk.greaterThan(0.01), () => {
+			const N = 8;
+			const st = V.xz.div(max(V.y, 0.2)).mul(-0.035 / N).mul(pk).toVar();
+			const p = vec2(wp).toVar(), layer = float(1).toVar(), hit = float(0).toVar();
+			for (let i = 0; i < N; i++) {
+				const s = gStones(p.mul(15));
+				const adv = step(hit, 0.5).mul(step(clamp(s.y.sub(s.x).div(0.4), 0, 1), layer)).toVar();
+				p.addAssign(st.mul(adv));
+				layer.subAssign(adv.div(N));
+				hit.assign(max(hit, adv.oneMinus()));
+			}
+			wp.assign(p);
+		});
 		const sa = gStones(wp.mul(15)).toVar(), sb = gStones(rot(wp, 0.8, -0.6, 0.6, 0.8).mul(6.5).add(17)).toVar();
 		const fa = nsm(0.02, 0.07, pxg.mul(15 * 0.3)).toVar(), fb = nsm(0.02, 0.07, pxg.mul(6.5 * 0.3)).toVar();
 		const ea = smoothstep(0.0, 0.22, sa.y.sub(sa.x)).toVar(), eb = smoothstep(0.0, 0.28, sb.y.sub(sb.x)).toVar();
 		// kopułka: środek kamienia jaśniejszy, boki w cieniu – bryła zamiast płaskiej płytki
-		const stA = sa.z.mul(0.38).add(0.8).mul(mix(0.45, 1.0, ea)).mul(mix(1.1, 0.72, smoothstep(0.1, 0.5, sa.x)));
+		const stA = sa.z.mul(0.5).add(0.62).mul(mix(0.4, 1.0, ea)).mul(mix(1.0, 0.78, smoothstep(0.1, 0.5, sa.x)));
 		const stB = sb.z.mul(0.32).add(0.82).mul(mix(0.55, 1.0, eb));
 		const stone = mix(1, stA, fa).mul(mix(1, mix(1, stB, 0.55), fb));
 		// tłuczeń łamany: granit szaroniebieski, co czwarty kamień grafitowy bazalt, nieliczne różowe skalenie

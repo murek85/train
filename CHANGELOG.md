@@ -4,6 +4,19 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.11 – 8 grudnia 2026
+
+Tłuczeń – krok 1 z PLAN-TLUCZEN-KABINA.md (tylko WebGPU; WebGL bez zmian).
+
+### Paralaksa (`js/3d/nodes.js` `gravelPattern`)
+- Do ok. 30 m od kamery (wygaszanie 18–30 m), tylko na poziomych płaszczyznach (korona podsypki): promień od oka
+  w głąb warstwy 3,5 cm, 8 kroków; wysokość kamienia = odległość od jego krawędzi (F2 − F1 z `gStones` – ścianki jak
+  u łamanego kamienia). Pierwszy krok pod powierzchnią przesuwa próbkowanie całego wzoru – kamienie wypukłe i
+  zasłaniające się nawzajem pod małym kątem, szczeliny w cieniu.
+- Kamienie ciemniejsze i z większym rozrzutem jasności (bez tego po paralaksie wyglądały jak białe otoczaki).
+- Koszt: Gliwice – Zabrze km 3, przy torze, jakość wysoka – 65 FPS bez, 66–67 z paralaksą (w granicach szumu).
+- Bez samocienia od słońca w marszu (szczeliny ciemne z wzoru) – do dopisania, jeśli będzie potrzebny.
+
 ## 0.59.10 – 8 grudnia 2026
 
 ### Poprawka: czerwona poświata nocą (`js/3d/scene.js`)

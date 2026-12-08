@@ -4,6 +4,15 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.11',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Tłuczeń z bliska z głębią: kamienie wypukłe i zasłaniające się nawzajem także pod małym kątem, jak z fotela maszynisty.',
+				]],
+			],
+		},
+		{
 			version: '0.59.10',
 			date: '8 grudnia 2026',
 			groups: [

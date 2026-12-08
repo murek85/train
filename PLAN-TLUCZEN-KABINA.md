@@ -31,6 +31,7 @@ w 0.59.5 widać to mocniej), brak zużycia, krawędzie ostre, szyby idealnie czy
    kamieni (parallax occlusion mapping, 8–12 kroków wzdłuż promienia, mniej z odległością) – kamienie wypukłe także
    pod małym kątem (widok z kabiny), szczeliny między nimi ciemne (samocień z tego samego marszu). Dalej – jak dziś.
    Wysokość z `gStones` (bez nowych tekstur). Koszt: tylko piksele tłucznia blisko kamery.
+   ✅ (0.59.11) 8 kroków, 3,5 cm, do 30 m; wysokość F2 − F1; bez samocienia od słońca. Koszt w granicach szumu.
 2. **Kolor i rodzaj tłucznia.** Tłuczeń łamany z granitu i bazaltu: szaroniebieski i grafitowy, nie piaskowy; nowy
    jaśniejszy, stary ciemniejszy z rdzawym nalotem przy szynach (pył z hamowania), na stacjach olej między szynami.
    Skan CC0 tłucznia łamanego (ambientCG / Poly Haven – do decyzji) jako zestaw `ground/ballast` w tablicy gruntów,
