@@ -214,6 +214,14 @@ import { BundleGroup } from 'three/webgpu';
 		// materiały współdzielone przez wszystkie kawałki (tworzone raz)
 		/* materiały nawierzchni peronu (wariant 'platform' – common.js): wierzch z płyt, krawężnik peronowy, pas
 		   ostrzegawczy z wypustkami; ściana – beton. Inne #define – bez zamiany na materiał z kolorem w wierzchołkach. */
+		static sleeperMat() {
+			// (name – osobny klucz w pamięci matS: słupki i rozjazdy zostają przy zwykłym betonie)
+			const m = matS('#9b988f', { roughness: 0.9, surf: 'concrete', name: 'sleeper' });
+			m.defines = Object.assign({}, m.defines, { SLEEPER: '' });
+			const k = m.customProgramCacheKey();
+			m.customProgramCacheKey = () => k + '-SLEEPER';
+			return m;
+		}
 		static platformMats() {
 			if (World._plM) return World._plM;
 			const mk = (color, def) => {
@@ -316,9 +324,12 @@ import { BundleGroup } from 'three/webgpu';
 				ballastTrack: patch(new T.MeshStandardMaterial({ color: '#8f8c85', roughness: 0.95, vertexColors: true }), 'gravel'),
 				rail: World.railPxMat(matS('#c3c9cf', { metalness: 0.85, roughness: 0.28 })),
 				sleeper: matS('#9b988f', { roughness: 0.9, surf: 'concrete' }),
+				// podkłady toru (GEO.sleeper): podkładki, rdza od przytwierdzeń, zakurzony dół (nodes.js concretePattern, SLEEPER)
+				sleeperT: World.sleeperMat(),
 				trough: matS('#a6a39b', { roughness: 0.92, surf: 'concrete' }), // korytka kablowe wzdłuż toru
 				clip: matS('#2b2d30', { roughness: 0.6, metalness: 0.5 }),
-				railSide: matS('#54402f', { roughness: 0.82, metalness: 0.3 }), // boki szyn: ciemna rdza (jaskrawo pomarańczowe w słońcu wyglądały jak pomalowane)
+				stone: matS('#aaa59e', { roughness: 0.9 }), // luźne kamienie tłucznia (GEO.stone)
+				railSide: World.railSideMat(matS('#54402f', { roughness: 0.82, metalness: 0.3 })), // boki szyn: ciemna rdza (jaskrawo pomarańczowe w słońcu wyglądały jak pomalowane)
 				grass: patch(new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, vertexColors: true, side: T.DoubleSide }), 'grass'),
 				flower: mat('#ffffff'),
 				// opadłe liście (jesień): płaski listek z faktury z przezroczystością, kolor z egzemplarza
@@ -1006,6 +1017,8 @@ import { BundleGroup } from 'three/webgpu';
 		   Wierzchołki przesuwane na boki (atrybut aRail – kierunek w poprzek szyny × strona, World.railAttr) o tyle, by
 		   połowa szerokości była co najmniej pół piksela z odległości od kamery rysującej przebieg (mapy cieni – kamera
 		   ortograficzna – bez poszerzania), najwyżej 0,12 m; uRailPxK – rozmiar piksela na metr odległości (scene.js). */
+		// boki szyn i stal przytwierdzeń: rdza plamami (tylko WebGPU – nodes.js railSideHooks)
+		static railSideMat(m) { if (NS.gpu) { m.userData.plain = false; NS.nodes.extend(m, NS.nodes.railSideHooks()); } return m; } // własny materiał przy scalaniu (jak railPxMat)
 		static railPxMat(m) {
 			// własny materiał przy scalaniu kawałka (mergeStatic) – nie wspólny z kolorem w wierzchołkach (bez poszerzania)
 			m.userData.plain = false;
@@ -1337,10 +1350,19 @@ import { BundleGroup } from 'three/webgpu';
 			};
 			// (kolumny przy szynach i między nimi – pasy zabrudzenia w kolorach wierzchołków, World.ballastTint)
 			const balC = new T.Color(), IN = [-0.95, -0.75, -0.55, 0, 0.55, 0.75, 0.95];
+			/* odcinki wymienianego tłucznia (setki metrów: nowszy jaśniejszy, starszy ciemniejszy) i olej między szynami
+			   na stacjach (postój i rozruch pociągów – do 30 m za peronem); o – odległość od osi toru */
+			const oilSt = r.stations.filter((x) => x.platformEnd + 30 > s0 && x.platformStart - 30 < s1);
+			const tint = (s, o) => {
+				World.ballastTint(o, balC);
+				let k = 0.88 + 0.22 * smoothstep(0.3, 0.7, vnoise(s * 0.004 + 7, 3.1));
+				if (Math.abs(o) < 0.75 && oilSt.some((x) => s > x.platformStart - 30 && s < x.platformEnd + 30)) k *= 0.45;
+				return balC.multiplyScalar(k);
+			};
 			const ballast = new T.Mesh(
 				r.double && !this.env
-					? this.ribbon(s0, s1, 4, [-8.2, -7.6, -7.0, -6.35, ...IN.map((x) => SECOND + x), -2.3, ...IN, 1.75, 2.15, 2.8, 3.6].sort((a, b) => a - b), (s, d, h) => h + (d < -2.3 ? bal(d - SECOND) : bal(d)), (s, d) => World.ballastTint(d < -2.3 ? d - SECOND : d, balC))
-					: this.ribbon(s0, s1, 4, [-3.6, -2.8, -2.15, -1.75, ...IN, 1.75, 2.15, 2.8, 3.6], (s, d, h) => h + bal(d), (s, d) => World.ballastTint(d, balC)),
+					? this.ribbon(s0, s1, 4, [-8.2, -7.6, -7.0, -6.35, ...IN.map((x) => SECOND + x), -2.3, ...IN, 1.75, 2.15, 2.8, 3.6].sort((a, b) => a - b), (s, d, h) => h + (d < -2.3 ? bal(d - SECOND) : bal(d)), (s, d) => tint(s, d < -2.3 ? d - SECOND : d))
+					: this.ribbon(s0, s1, 4, [-3.6, -2.8, -2.15, -1.75, ...IN, 1.75, 2.15, 2.8, 3.6], (s, d, h) => h + bal(d), (s, d) => tint(s, d)),
 				M.ballastTrack,
 			);
 			ballast.receiveShadow = true;
@@ -1369,7 +1391,7 @@ import { BundleGroup } from 'three/webgpu';
 			const sleeperStep = 0.6;
 			const nSl = Math.floor(C / sleeperStep);
 			const tracks = r.double && !this.env ? [0, SECOND] : [0];
-			const sleepers = new T.InstancedMesh(GEO.sleeper, M.sleeper, nSl * tracks.length);
+			const sleepers = new T.InstancedMesh(GEO.sleeper, M.sleeperT, nSl * tracks.length);
 			const clips = new T.InstancedMesh(GEO.railClip, M.clip, nSl * tracks.length * 4);
 			// podkłady: lekko różne odcienie betonu (wiek, zabrudzenie smarem)
 			const shade = new T.Color();
@@ -1397,6 +1419,31 @@ import { BundleGroup } from 'three/webgpu';
 			sleepers.receiveShadow = clips.receiveShadow = true;
 			sleepers.userData.fine = clips.userData.fine = true;
 			group.add(sleepers, clips);
+			/* luźne kamienie (GEO.stone, 5–10 cm): przy końcach podkładów, między podkładami przy szynach i na krawędzi korony
+			   (nieregularny brzeg zamiast linii ribbon); wysokość z profilu podsypki (bal), kamień do połowy w tłuczniu */
+			const stones = [];
+			tracks.forEach((td, ti) => {
+				for (let i = 0; i < nSl; i++) {
+					const sS = s0 + (i + 0.5) * sleeperStep, hh = (k) => hash(sS * 3.17 + ti * 5.3 + k * 1.91);
+					for (const sg of [-1, 1]) {
+						if (hh(sg + 2) < 0.7) stones.push([sS + (hh(sg + 3) - 0.5) * 0.3, td + sg * (1.33 + hh(sg + 4) * 0.25), ti]); // koniec podkładu
+						if (hh(sg + 5) < 0.35) stones.push([sS + 0.3 + (hh(sg + 6) - 0.5) * 0.12, td + sg * (0.75 + (hh(sg + 7) < 0.5 ? -1 : 1) * (0.12 + hh(sg + 8) * 0.15)), ti]); // przy szynie
+						for (let j = 0; j < 2; j++) if (hh(sg * 3 + j + 9) < 0.75) stones.push([sS + (j - 0.5) * 0.3 + (hh(sg + j + 14) - 0.5) * 0.2, td + sg * (2.15 + (hh(sg + j + 19) - 0.6) * 0.4), ti]); // krawędź korony
+					}
+				}
+			});
+			const stoneM = new T.InstancedMesh(GEO.stone, M.stone, stones.length);
+			stones.forEach(([s, d, ti], i) => {
+				R.sidePoint(r, s, d, tp);
+				const h = hash(s * 7.7 + d * 3.3), z = 0.05 + h * 0.05;
+				q.setFromEuler(new T.Euler(h * 0.6 - 0.3, h * 40, hash(s + d) * 0.6 - 0.3));
+				m4.compose(p3.set(tp.x, tp.y + bal(d - tracks[ti]) + z * 0.15, tp.z), q, sc.set(z * (0.8 + hash(d * 9.1) * 0.5), z, z * (0.8 + hash(s * 5.3) * 0.5)));
+				stoneM.setMatrixAt(i, m4);
+				stoneM.setColorAt(i, shade.setScalar(0.85 + hash(s * 13.1 + d) * 0.3));
+			});
+			stoneM.receiveShadow = true;
+			stoneM.userData.fine = true;
+			group.add(stoneM);
 			yield;
 			this.buildCableTrough(group, s0, s1);
 			this.buildTrackside(group, s0, s1);
@@ -1516,7 +1563,7 @@ import { BundleGroup } from 'three/webgpu';
 				/* instancje z niewielu egzemplarzy (latarnie, słupki, znaki, wsporniki…) – wtopione w bryłę kawałka; bez koron
 				   (poziom szczegółów), drobnych detali (z daleka znikają) i materiałów z kołysaniem (faza z położenia egzemplarza);
 				   kolor egzemplarza tylko przy kolorach wierzchołków */
-				if (o.count > 64 || !o.count || o.userData.lo || o.userData.fine || o.userData.near || /wind|grass/.test(m.customProgramCacheKey ? m.customProgramCacheKey() : '')) return;
+				if (o.count > 64 || !o.count || o.userData.lo || o.userData.fine || o.userData.near || /wind|grass|SLEEPER/.test(m.customProgramCacheKey ? m.customProgramCacheKey() : '')) return; // (SLEEPER – wzór we współrzędnych bryły)
 				if (o.instanceColor && !(g.attributes.color && m.vertexColors)) return;
 				let ok = true;
 				for (let i = 0; i < o.count && ok; i++) {
@@ -3254,7 +3301,7 @@ import { BundleGroup } from 'three/webgpu';
 				group.add(new T.Mesh(World.railAttr(this.ribbon(s0, s1, 3, [rd - 0.06, rd - 0.036, rd + 0.036, rd + 0.06], (s, d, h, rel) => h + (Math.abs(rel - rd) > 0.04 ? -0.22 : 0), null, null, dAt), 4), M.rail));
 			}
 			const n = Math.floor((s1 - s0) / 0.65);
-			const sleepers = new T.InstancedMesh(GEO.sleeper, M.sleeper, n);
+			const sleepers = new T.InstancedMesh(GEO.sleeper, M.sleeperT, n);
 			const m4 = new T.Matrix4(), q = new T.Quaternion(), sc = new T.Vector3(2.6, 0.2, 0.3), p3 = new T.Vector3(), up = new T.Vector3(0, 1, 0);
 			for (let k = 0; k < n; k++) {
 				const s = s0 + (k + 0.5) * 0.65;

@@ -81,6 +81,26 @@
 			"source": "Rubber004_1K-PNG.zip",
 			"license": "CC0"
 		},
+		"ground/ballast": {
+			"maps": {
+				"color": "srgb",
+				"normal": "linear",
+				"orm": "linear"
+			},
+			"sizes": [
+				1024,
+				2048
+			],
+			"ext": "webp",
+			"scale": 1.8,
+			"mean": [
+				0.1573,
+				0.1465,
+				0.1405
+			],
+			"source": "Rocks006_2K-JPG.zip",
+			"license": "CC0"
+		},
 		"ground/dirt": {
 			"maps": {
 				"color": "srgb",

@@ -1111,6 +1111,7 @@ import * as THREE from 'three';
 		let k = 0;
 		const PEOPLE = World.PEOPLE, SKIN = World.SKIN;
 		for (const p of peds) {
+			if (k >= pm.bodies.instanceMatrix.count) break; // więcej pieszych niż miejsc – count ponad bufor unieważniał klatkę (WebGPU)
 			if (!this.chunks.has(Math.floor(p.p[0] / C))) continue;
 			R.sidePoint(this.route, p.p[0], p.p[1], tp);
 			const x0 = tp.x, z0 = tp.z;

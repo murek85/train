@@ -4,6 +4,87 @@
 	'use strict';
 	window.TrainNews = [
 		{
+			version: '0.59.21',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Luźne kamienie tłucznia przy końcach podkładów, przy szynach i na krawędzi podsypki – brzeg nie jest już równą linią.',
+				]],
+			],
+		},
+		{
+			version: '0.59.20',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Szyny z bliska: wytarta wstęga na główce o zmiennej szerokości, ciemniejszy nalot przy krawędziach, plamy, spawy; boki szyn i przytwierdzenia z rdzą plamami zamiast jednolitego koloru.',
+				]],
+			],
+		},
+		{
+			version: '0.59.19',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Podkłady betonowe z fazowanymi krawędziami i odpryskami przy górnej krawędzi boku (częściej na starszych).',
+				]],
+			],
+		},
+		{
+			version: '0.59.18',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Podkłady betonowe z historią: każdy w innym wieku (nowe jasne, stare ciemniejsze), rdzawe plamy i zacieki przy przytwierdzeniach, dół zakurzony pyłem z tłucznia.',
+				]],
+			],
+		},
+		{
+			version: '0.59.17',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Tłuczeń z bliska ze skanu prawdziwego łamanego kamienia (ambientCG, CC0) – ostre krawędzie, cienie między kamieniami; dalej jak dotąd.',
+				]],
+			],
+		},
+		{
+			version: '0.59.16',
+			date: '8 grudnia 2026',
+			groups: [
+				['Tor', [
+					'Tłuczeń między szynami na stacjach ciemny od oleju; wzdłuż trasy odcinki jaśniejszego, nowszego i ciemniejszego, starszego tłucznia.',
+				]],
+			],
+		},
+		{
+			version: '0.59.15',
+			date: '8 grudnia 2026',
+			groups: [
+				['Kabina', [
+					'W dzień wnętrze kabiny ciemniejsze od widoku za szybą – jak na zdjęciu naświetlonym na krajobraz; nocą bez zmian.',
+				]],
+			],
+		},
+		{
+			version: '0.59.14',
+			date: '8 grudnia 2026',
+			groups: [
+				['Kabina', [
+					'Sufit kabiny w cieniu dachu – słońce już przez niego nie przenika; bez jasnych prześwitów na styku ścian z pudłem.',
+				]],
+			],
+		},
+		{
+			version: '0.59.13',
+			date: '8 grudnia 2026',
+			groups: [
+				['Poprawki', [
+					'Przy wielu przechodniach na ulicach (wysoka jakość) obraz nie gubi już klatek ani cieni.',
+				]],
+			],
+		},
+		{
 			version: '0.59.12',
 			date: '8 grudnia 2026',
 			groups: [

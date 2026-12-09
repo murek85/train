@@ -216,7 +216,15 @@ import * as THREE from 'three';
 			   wspólna z pudłem miała okluzję z zewnątrz */
 			const shellGeo = spec ? spec.geo : car.bodyGeo;
 			const shell = new T.Mesh(NS.gpu ? shellGeo.clone() : shellGeo, [wall, wall, wall, ceiling, inGlass, inGlass, own(new T.MeshBasicMaterial({ visible: false })), wall]);
-			if (NS.gpu) shell.userData.ownGeometry = shell.userData.bakeInside = true;
+			if (NS.gpu) {
+				shell.userData.ownGeometry = shell.userData.bakeInside = true;
+				/* powłoka 4–5 cm w głąb pudła (skalowanie – bez szczelin na krawędziach): na wspólnej powierzchni z dachem cień
+				   dachu nie padał na sufit, a słońce częściowo przez niego przenikało */
+				const sg = shell.geometry;
+				sg.computeBoundingBox();
+				const b = sg.boundingBox.clone(), c = b.getCenter(new T.Vector3()), sz = b.getSize(new T.Vector3()); // (translate przelicza boundingBox)
+				sg.translate(-c.x, -b.min.y, -c.z).scale(1 - 0.1 / sz.x, 1 - 0.05 / sz.y, 1 - 0.1 / sz.z).translate(c.x, b.min.y, c.z);
+			}
 			if (spec) shell.position.y = -spec.y; // bryła kabiny w układzie pojazdu (grupa podniesiona o spec.y)
 			else if (lift) shell.position.y = -lift;
 			g.add(shell);
@@ -621,6 +629,8 @@ import * as THREE from 'three';
 			const night = Math.min(1, Math.max(0, ((dark || 0) - 0.3) / 0.5));
 			// (WebGPU: światło z okien głównie w materiałach – widoczność nieba wypalona, nodes.js cabMaterial; punktowe słabsze)
 			this.fill.intensity = (0.8 + 2.7 * day * day) * (1 - 0.55 * night) * (NS.gpu ? 0.4 : 1);
+			// WebGPU: wnętrze w dzień ciemniejsze od świata za szybą (jak w aparacie – ekspozycja na widok), nocą bez zmian
+			if (NS.gpu && NS.nodes) NS.nodes.uniforms.uCabExp.value = 1 - 0.4 * (1 - Math.min(1, dark || 0));
 			// lampa sufitowa w jeździe nocą zgaszona (klosz szary)
 			this.ceilingLamp.color.setRGB(0.81 - 0.6 * night, 0.81 - 0.6 * night, 0.784 - 0.58 * night, T.SRGBColorSpace);
 			this.fill.position.lerpVectors(this.fillDay, this.fillNight, night);

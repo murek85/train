@@ -14,7 +14,7 @@ import {
 	texture, varying, vertexColor, modelWorldMatrix, atan, asin, exp, int, instanceIndex, materialColor, normalLocal, reflector, select, mix, smoothstep, step, fract, floor, dFdx, dFdy, fwidth, length, normalize, dot, cross, reflect, pow, abs, max, min,
 	clamp, sin, cos, sign, positionWorld, positionLocal, positionGeometry, positionView, normalGeometry, normalViewGeometry,
 	faceDirection, cameraPosition, cameraViewMatrix, cameraProjectionMatrix, diffuseColor, materialRoughness, materialMetalness, materialEmissive,
-	materialClearcoat, shadow, renderGroup, lights, screenCoordinate, interleavedGradientNoise, vogelDiskSample, textureLoad, ivec2,
+	materialClearcoat, output, shadow, renderGroup, lights, screenCoordinate, interleavedGradientNoise, vogelDiskSample, textureLoad, ivec2,
 } from 'three/tsl';
 
 (function () {
@@ -286,7 +286,7 @@ import {
 	   niezależnie od liczby zestawów (limit WebGPU: 16 samplerów na etap shadera, sprzętowy – osobne tekstury terenu
 	   z pięcioma zestawami przekraczały go razem z mapami cieni, nocy i chmur) */
 	const FAMILIES = {
-		ground: ['ground/grass', 'ground/forest-floor', 'ground/soil', 'ground/gravel', 'ground/sand'],
+		ground: ['ground/grass', 'ground/forest-floor', 'ground/soil', 'ground/gravel', 'ground/sand', 'ground/ballast'],
 		road: ['road/asphalt', 'road/asphalt-cracked', 'paving/granite-setts', 'paving/behaton', 'ground/dirt'],
 		paving: ['paving/concrete-slabs', 'paving/pavers'],
 		wall: ['wall/plaster', 'wall/plaster-rough', 'wall/brick-red', 'wall/brick-old', 'wall/brick-light', 'wall/concrete', 'wall/metal', 'wall/wood'],
@@ -454,7 +454,12 @@ import {
 		const wP = positionWorld;
 		const ny = abs(normalize(cross(dFdx(wP), dFdy(wP))).y);
 		const V = normalize(cameraPosition.sub(wP)).toVar();
-		const pk = smoothstep(30, 18, length(cameraPosition.sub(wP))).mul(smoothstep(0.9, 0.97, ny)).toVar();
+		/* z bliska skan łamanego tłucznia (ground/ballast – ambientCG Rocks006, CC0): w pełni do 12 m, do 30 m przejście
+		   we wzór; zabarwiony kolorem wierzchołków (zabrudzenie, olej). Paralaksa wzoru – tylko tam, gdzie widać wzór */
+		const base0 = vec3(diffuseColor.rgb).toVar();
+		const tB = pbrSet('ground/ballast');
+		const sk = smoothstep(30, 12, length(cameraPosition.sub(wP))).mul(tB.on).toVar();
+		const pk = smoothstep(30, 18, length(cameraPosition.sub(wP))).mul(smoothstep(0.9, 0.97, ny)).mul(smoothstep(0.98, 0.6, sk)).toVar();
 		If(pk.greaterThan(0.01), () => {
 			const N = 8;
 			const st = V.xz.div(max(V.y, 0.2)).mul(-0.035 / N).mul(pk).toVar();
@@ -487,8 +492,15 @@ import {
 		diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(0.62, 0.6, 0.56), smoothstep(0.65, 0.85, gNoise(wp.mul(0.45).add(9))).mul(0.18)));
 		// granit i bazalt zamiast piaskowego beżu: odbarwienie w stronę chłodnej szarości (rdza przy szynach słabsza, ale została)
 		diffuseColor.rgb.assign(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))).mul(vec3(0.94, 0.98, 1.06)), 0.4));
-		S.gH.assign(sa.x.oneMinus().mul(ea).mul(fa).mul(0.5).add(sb.x.oneMinus().mul(eb).mul(fb).mul(0.8)).mul(0.035));
+		S.gH.assign(sa.x.oneMinus().mul(ea).mul(fa).mul(0.5).add(sb.x.oneMinus().mul(eb).mul(fb).mul(0.8)).mul(0.035).mul(sk.oneMinus()));
 		S.gRough.assign(sa.z.sub(0.5).mul(0.03));
+		// (bez If – próbki tekstur z pochodnymi tylko w jednolitym przepływie sterowania WGSL)
+		const pB = pbrPlanar(tB, wP.xz);
+		const scC = base0.mul(pB.ratio).mul(mix(1, pB.orm.x, 0.6)).toVar();
+		scC.assign(mix(scC, vec3(dot(scC, vec3(0.3, 0.55, 0.15))).mul(vec3(0.94, 0.98, 1.06)), 0.4));
+		diffuseColor.rgb.assign(mix(diffuseColor.rgb, scC, sk));
+		S.nPert.assign(pB.n.mul(sk).mul(0.9));
+		S.gRough.addAssign(pB.orm.y.sub(materialRoughness).mul(sk));
 	}
 
 	// wspólne dla nawierzchni (SURF_HEAD): normalna geometryczna z pochodnych, skala piksela, wygaszanie drobnych wzorów
@@ -566,7 +578,7 @@ import {
 		S.gRough.assign(mark.mul(-0.08).add(m2.sub(0.5).mul(0.05)).sub(rut.mul(0.12).mul(asph)).add(RT.rough));
 	}
 
-	function concretePattern(S) {
+	function concretePattern(S, sleeper = false) {
 		const { wp, fl, AAK, sp2, c0 } = surfHead();
 		const m1 = gFbm(sp2.mul(0.12)), m2 = gNoise(sp2.mul(1.1)).toVar();
 		const grain = mix(0.5, gNoise(sp2.mul(30)), AAK(30)).toVar();
@@ -576,6 +588,28 @@ import {
 		diffuseColor.rgb.assign(c0.mul(m1.mul(0.24).add(0.86).add(m2.mul(0.06))).mul(grain.mul(0.12).add(0.94)).mul(stain.mul(0.18).oneMinus()).mul(crack.mul(0.4).oneMinus()));
 		S.gH.assign(grain.mul(0.003).sub(crack.mul(0.005)));
 		S.gRough.assign(m2.sub(0.5).mul(0.06).sub(stain.mul(0.1).mul(uWet)));
+		if (!sleeper) return;
+		/* podkład toru (GEO.sleeper, bryła jednostkowa: x – 2,6 m wzdłuż podkładu, y – 0,2 m, z – szerokość): podkładki
+		   gumowe pod stopką szyny (x = ±0,288), rdzawe plamy przy przytwierdzeniach i zacieki po bokach, dół zakurzony
+		   pyłem z tłucznia; wiek egzemplarza z położenia (nowe – jasne i czyste, stare – ciemniejsze, więcej rdzy) */
+		const lp = positionGeometry, ax = abs(abs(lp.x).sub(0.288)).toVar();
+		const age = gHash(floor(instanceOrigin().xz.mul(1.7))).toVar();
+		const top = smoothstep(0.4, 0.48, lp.y).toVar(), side = smoothstep(0.5, 0.8, abs(normalGeometry.z)).toVar();
+		const pad = smoothstep(0.062, 0.056, ax).mul(top).toVar();
+		const clipK = smoothstep(0.17, 0.06, ax).toVar();
+		const streak = smoothstep(0.45, 0.85, gNoise(vec2(lp.x.mul(300), lp.y.mul(2.5).add(age.mul(9))))).mul(smoothstep(-0.5, 0.3, lp.y)).toVar();
+		const rust = clipK.mul(top.mul(gNoise(vec2(lp.x.mul(90), lp.z.mul(25))).mul(0.5).add(0.5)).add(side.mul(streak))).mul(age.mul(0.7).add(0.3)).toVar();
+		const dust = smoothstep(0.47, 0.3, lp.y).mul(0.7).add(age.mul(0.3)).toVar(); // widoczny jest tylko pas nad tłuczniem (y 0,3–0,5)
+		const c = diffuseColor.rgb.mul(mix(1.1, 0.72, age)).toVar();
+		c.assign(mix(c, c.mul(vec3(0.82, 0.76, 0.68)), clamp(dust, 0, 1)));
+		c.assign(mix(c, vec3(0.36, 0.2, 0.1), clamp(rust, 0, 1).mul(0.85)));
+		c.assign(mix(c, vec3(0.035), pad));
+		// odpryski od górnej krawędzi boku w dół (szum przesuwa dolną granicę), częściej na starych; płaski wierzch pomijany
+		const cn = gNoise(vec2(lp.x.mul(30).add(sign(lp.z).mul(17)), age.mul(11))).toVar();
+		const chip = smoothstep(0.68, 0.72, cn).mul(smoothstep(0.3, 0.33, lp.y.add(gNoise(vec2(lp.x.mul(140), age.mul(5))).mul(0.14)))).mul(smoothstep(0.995, 0.97, normalGeometry.y)).mul(age.mul(0.6).add(0.4)).toVar();
+		c.assign(mix(c, diffuseColor.rgb.mul(gNoise(vec2(lp.x.mul(900), lp.y.mul(140))).mul(0.4).add(0.35)), chip)); // wyszczerbienie: cień i ciemniejsze kruszywo
+		diffuseColor.rgb.assign(c);
+		S.gRough.addAssign(pad.mul(-0.25).add(chip.mul(0.1)));
 	}
 
 	function platformPattern(S, kind) {
@@ -987,7 +1021,7 @@ import {
 				else if (v === 'wind') leafPattern(S, !!this.map);
 				else if (train) trainPattern(S, rm ? rm.z : opt.grime ?? 0.12, !!opt.panels, rm ? rm.y : materialMetalness);
 				else if (v === 'road') roadPattern(S);
-				else if (v === 'concrete') concretePattern(S);
+				else if (v === 'concrete') concretePattern(S, 'SLEEPER' in defs);
 				else if (v === 'platform') platformPattern(S, 'PL_TACT' in defs ? 'tact' : 'PL_EDGE' in defs ? 'edge' : 'top');
 				else if (v === 'roof') roofPattern(S);
 				else if (v === 'dirt') dirtPattern(S, !!opt.wall, this.map);
@@ -1000,7 +1034,7 @@ import {
 				// tabor z tekstur: zaburzenie normalnej w układzie wagonu (trainPattern)
 				if (train) S.normal.assign(normalize(S.normal.add(cameraViewMatrix.mul(modelWorldMatrix.mul(vec4(S.nPert, 0))).xyz)));
 				// normalne z tekstur (teren): zaburzenie w świecie (xz) przeniesione do układu widoku
-				if (ground || v === 'road' || v === 'roof' || (v === 'dirt' && opt.wall)) S.normal.assign(normalize(S.normal.add(cameraViewMatrix.mul(vec4(S.nPert, 0)).xyz)));
+				if (ground || v === 'gravel' || v === 'road' || v === 'roof' || (v === 'dirt' && opt.wall)) S.normal.assign(normalize(S.normal.add(cameraViewMatrix.mul(vec4(S.nPert, 0)).xyz)));
 				const wN = normalize(vec4(S.normal, 0).mul(cameraViewMatrix).xyz).toVar();
 				if (v === 'wind') {
 					const rim = pow(abs(dot(S.normal, normalize(positionView))).oneMinus(), 2.0);
@@ -1132,6 +1166,9 @@ import {
 	   detalem. Bez wczytanych tekstur – jak zwykły materiał. Okluzja wypalona we wnętrzu (aWear.x – train.js bakeWear
 	   wywołane w cab.js): zakamarki ciemniejsze w świeceniu własnym i świetle rozproszonym (aoNode); set null – sama
 	   okluzja (materiał z własną fakturą map). */
+	// ekspozycja wnętrza kabiny względem świata za szybą (cab.js update – w dzień ciemniej, nocą bez zmian)
+	const uCabExp = uniform(1).setGroup(renderGroup); // (renderGroup – grupa obiektu nie odświeża się bez zmiany obiektu)
+	const cabOut = output.mul(vec4(vec3(uCabExp), 1));
 	function cabMaterial(material, set, k = 0, nAmp = 1) {
 		const m = patch(material, 'indoor', { tex: set || 'ao' });
 		const wear = attr('aWear', 'vec2').toVar();
@@ -1141,7 +1178,7 @@ import {
 		const ao = clamp(wear.x, 0, 1).mul(0.65).oneMinus().mul(skyK).toVar(); // (wnętrze zamknięte – ściany blisko z każdej strony: słabiej niż na zewnątrz)
 		if (!set) {
 			const em = material.emissiveMap ? materialEmissive.mul(texture(material.emissiveMap).rgb) : materialEmissive;
-			nodeProps(m, { emissiveNode: em.mul(ao), aoNode: ao });
+			nodeProps(m, { emissiveNode: em.mul(ao), aoNode: ao, outputNode: cabOut });
 			return m;
 		}
 		const s = pbrSet(set);
@@ -1159,6 +1196,7 @@ import {
 			colorNode: materialColor.mul(det),
 			emissiveNode: materialEmissive.mul(det).mul(ao),
 			aoNode: ao,
+			outputNode: cabOut,
 			roughnessNode: mix(materialRoughness, p.orm.y, s.on.mul(0.8)),
 			normalNode: normalize(n0.add(cameraViewMatrix.mul(modelWorldMatrix.mul(vec4(nP, 0))).xyz)),
 		});
@@ -1323,8 +1361,42 @@ import {
 				const ex = clamp(length(cameraPosition.sub(wp)).mul(pxk).mul(0.5).sub(half), 0, max).mul(persp);
 				positionLocal.addAssign(aRail.mul(ex));
 			},
+			diffuse: tag === 'railpx' ? railHead(aRail) : undefined,
 		};
 	};
+	/* wierzch główki szyny (aRail: lewa krawędź −u, prawa +u – po interpolacji długość to odległość od środka 0…1):
+	   wytarta błyszcząca wstęga o zmiennej szerokości, przy krawędziach ciemniejszy nalot, plamy na wstędze, spawy co
+	   ok. 27 m (ciemny pierścień, szlif obok). Wzdłuż – rzut położenia na kierunek szyny (shortcut: na łukach odstępy
+	   spawów nierówne – wystarczy, dopóki nie potrzeba prawdziwego kilometrażu w wierzchołkach). Z daleka wzór wygaszony. */
+	const railHead = (aRail) => () => {
+		const v = varying(aRail, 'vRailX');
+		const cr = length(v).toVar(), u = normalize(v.xz.add(vec2(1e-7, 0))).toVar();
+		u.assign(select(u.x.lessThan(0), u.negate(), u));
+		const a = dot(positionWorld.xz, vec2(u.y.negate(), u.x)).toVar();
+		const far = smoothstep(0.25, 0.6, fwidth(cr)).toVar(); // główka węższa niż kilka pikseli
+		const w = gNoise(vec2(a.mul(0.12), 3.7)).mul(0.35).add(0.3).toVar();
+		const pol = mix(smoothstep(w.add(0.15), w.sub(0.05), cr), 0.65, far).toVar();
+		const spot = smoothstep(0.66, 0.8, gNoise(vec2(a.mul(2.3), cr.mul(1.5).add(11)))).mul(0.45).mul(far.oneMinus()).toVar();
+		const wd = abs(fract(a.div(27).add(0.5)).sub(0.5)).mul(27).toVar(), fa = smoothstep(0.04, 0.015, fwidth(a)).toVar();
+		const c = mix(vec3(0.3, 0.26, 0.23), diffuseColor.rgb, pol).toVar();
+		c.mulAssign(spot.mul(pol).oneMinus());
+		c.assign(mix(c, c.mul(1.12), smoothstep(0.12, 0.04, wd).mul(fa))); // szlif przy spawie
+		c.assign(mix(c, vec3(0.16, 0.15, 0.15), smoothstep(0.018, 0.008, wd).mul(fa)));
+		diffuseColor.rgb.assign(c);
+	};
+	/* boki szyn, przytwierdzenia, łubki (world.js railSide): rdza plamami – jaśniejsza pomarańczowa i ciemna, zacieki
+	   w pionie; z daleka uśredniona */
+	const railSideHooks = () => ({
+		tag: 'railside',
+		diffuse: () => {
+			const p = positionWorld.toVar();
+			const n1 = gNoise(p.xz.mul(1.7).add(p.y.mul(3))).toVar(), n2 = gNoise(vec2(p.x.add(p.z).mul(9), p.y.mul(40))).toVar();
+			const k = mix(n1.mul(0.6).add(n2.mul(0.4)), 0.5, smoothstep(0.02, 0.08, fwidth(p.y.mul(40)))).toVar();
+			const c = diffuseColor.rgb.mul(k.mul(0.5).add(0.6)).toVar();
+			c.assign(mix(c, vec3(0.42, 0.22, 0.1), smoothstep(0.62, 0.8, k).mul(0.35)));
+			diffuseColor.rgb.assign(c);
+		},
+	});
 	// zaspy (world.js driftMat): bryła obniżona pod ziemię, gdy pokrywy śnieżnej mało
 	const driftHooks = () => ({ tag: 'drift', vertex: () => { positionLocal.y.subAssign(attribute('aDrift', 'float').add(0.1).mul(nsm(0.12, 0.55, uSnow))); } });
 
@@ -1545,5 +1617,5 @@ import {
 		return m;
 	}
 
-	NS.nodes = { sync, bindTextures, _pbr: FAM, patch, extend, cabMaterial, lights, touchInstances, refreshBindings, wetGlass, personHooks, driftHooks, railHooks, interior, waterMaterial, waterReflector, setupCascades, createEnvironment, horizonMaterial, cloudShadow, gHash, gNoise, gPerlin, gFbm, gStones, uniforms: { uTime, uWind, uWet, uSnow, uRain, uWear, uNightK, uNightBox } };
+	NS.nodes = { sync, bindTextures, _pbr: FAM, patch, extend, cabMaterial, lights, touchInstances, refreshBindings, wetGlass, personHooks, driftHooks, railHooks, railSideHooks, interior, waterMaterial, waterReflector, setupCascades, createEnvironment, horizonMaterial, cloudShadow, gHash, gNoise, gPerlin, gFbm, gStones, uniforms: { uTime, uWind, uWet, uSnow, uRain, uWear, uNightK, uNightBox, uCabExp } };
 })();

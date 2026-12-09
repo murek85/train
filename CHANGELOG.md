@@ -4,6 +4,87 @@ Historia zmian odtworzona z rozmów o projekcie (10–13 października 2026). We
 jest w `package.json` i na ekranie menu. Zmiany sprzed pierwszego commita (12.10) są pogrupowane według dni.
 W grze skrót tej listy jest w menu głównym → **Co nowego** (`js/news.js`).
 
+## 0.59.21 – 8 grudnia 2026
+
+### Kamienie na brzegach (krok 3 z PLAN-TLUCZEN-KABINA.md)
+- `common.js` `GEO.stone`: dwudziestościan z wierzchołkami odsuniętymi haszem położenia, spłaszczony (20 trójkątów).
+- `world.js` (tor pociągu): instancje 5–10 cm przy końcach podkładów (70%), między podkładami przy szynach (35%)
+  i na krawędzi korony (2 na podkład, 75%), wysokość z profilu podsypki; `fine` (tylko bliskie kawałki), ok. 850
+  kamieni na 100 m toru. Materiał `stone`, odcień z koloru instancji. WebGL i WebGPU.
+- Bez kamieni przy torach z mapy (`real-env.js`) i u stopy skarpy.
+
+## 0.59.20 – 8 grudnia 2026
+
+### Szyny z bliska (krok 5 z PLAN-TLUCZEN-KABINA.md, tylko WebGPU)
+- `nodes.js` `railHooks` (tag `railpx`) – wzór wierzchu główki: odległość od środka z interpolowanego `aRail`, wytarta
+  wstęga o szerokości zmiennej wzdłuż toru, nalot przy krawędziach, plamy, spawy co ok. 27 m (ciemny pierścień, szlif);
+  z daleka (główka na kilka pikseli) wzór uśredniony. Przewody sieci (inny tag) bez zmian.
+- `railSideHooks` (`world.js` `railSideMat`): boki szyn, płyty i łubki – rdza plamami i drobne pionowe zacieki;
+  materiał nie scalany ze zwykłymi (`userData.plain = false`), inaczej hak ginął przy scalaniu kawałka.
+- Bez tekstury `train/rust` na boku i bez prawdziwego kilometrażu (spawy na łukach w nierównych odstępach).
+
+## 0.59.19 – 8 grudnia 2026
+
+### Podkłady: fazowania i odpryski (reszta kroku 4 z PLAN-TLUCZEN-KABINA.md)
+- `common.js` `GEO.sleeper`: górne krawędzie podłużne fazowane (ok. 1,5 cm); przekrój z 6 punktów, ściany jedną pętlą,
+  80 trójkątów (było 56). Bryła dotyczy też WebGL.
+- `nodes.js` `concretePattern` (`SLEEPER`, tylko WebGPU): odpryski od górnej krawędzi boku w dół o 2–5 cm, poszarpana
+  dolna granica, ciemniejsze kruszywo, większa chropowatość; częściej na starszych podkładach.
+
+## 0.59.18 – 8 grudnia 2026
+
+### Podkłady z historią (krok 4 z PLAN-TLUCZEN-KABINA.md, tylko WebGPU)
+- Podkłady toru (`world.js`, `real-env.js`) dostają własny materiał `sleeperT` (`World.sleeperMat()`, define
+  `SLEEPER`); podrozjezdnice zostają przy `sleeper`. Scalanie chunków pomija `SLEEPER` (wzór czyta położenie instancji).
+- `nodes.js` `concretePattern(S, sleeper)`: wiek z położenia egzemplarza (jasność), rdza przy przytwierdzeniach
+  (plamy na wierzchu, zacieki po bokach), kurz na pasie nad tłuczniem, ciemne podkładki pod stopką.
+- Bez fazowań, odprysków i tekstury podkładów drewnianych.
+
+## 0.59.17 – 8 grudnia 2026
+
+### Tłuczeń: skan łamanego kamienia z bliska (krok 2 z PLAN-TLUCZEN-KABINA.md, tylko WebGPU)
+- Nowy zestaw `ground/ballast` (ambientCG Rocks006, CC0, fotogrametria; `tools/textures.py`, kafel 1,8 m – kamienie
+  ok. 4–5 cm; 5,7 MB webp) w rodzinie tekstur `ground`.
+- `nodes.js` `gravelPattern`: do 12 m skan (kolor zabarwiony kolorami wierzchołków – zabrudzenie, olej – okluzja,
+  chropowatość, normalne), 12–30 m przejście we wzór proceduralny; paralaksa wzoru tylko tam, gdzie widać wzór.
+- Wariant `gravel` dostaje zaburzenie normalnej (`S.nPert`) jak grunty i drogi.
+- Bez tekstur (jakość niska, brak plików) – wzór jak dotąd.
+- Ekran „Autorzy”: tłuczeń w opisie zestawów ambientCG (źródło i licencja zestawu – `textures/index.json`).
+
+## 0.59.16 – 8 grudnia 2026
+
+### Tłuczeń: olej na stacjach, odcinki wymian (krok 2 z PLAN-TLUCZEN-KABINA.md, `js/3d/world.js` `chunkSteps`)
+- Kolory wierzchołków podsypki toru pociągu (wstęga co 4 m): między szynami (do 0,75 m od osi) przy peronach
+  i do 30 m za nimi × 0,45 – olej i smar z postoju i rozruchu.
+- Wzdłuż trasy jasność całej podsypki 0,88–1,10 wg szumu (skala setek metrów) – odcinki nowszego i starszego tłucznia.
+- Tory z mapy (`real-env.js`) – bez zmian. Przy niskim słońcu poświata od odblasku na główkach szyn przykrywa olej
+  w widoku wzdłuż toru.
+
+## 0.59.15 – 8 grudnia 2026
+
+### Kabina: ekspozycja wnętrze / świat (krok 7 z PLAN-TLUCZEN-KABINA.md, tylko WebGPU)
+- `nodes.js` `cabMaterial`: końcowa barwa wnętrza (`outputNode`) × `uCabExp` – po oświetleniu, świeceniu własnym
+  i mgle, przed tone mappingiem (działa jak różnica ekspozycji); ekrany i lampki (własne materiały) bez zmian.
+- `cab.js` `update`: `uCabExp` = 1 − 0,4 × (1 − dark) – w dzień 0,6 (ok. −0,7 EV), nocą 1.
+- Uniform w `renderGroup`: w grupie obiektu wartość nie docierała do shadera (obserwator materiału – bez zmiany
+  obiektu bez odświeżenia).
+
+## 0.59.14 – 8 grudnia 2026
+
+### Kabina: sufit w cieniu dachu (`js/3d/cab.js`, tylko WebGPU)
+- Powłoka wnętrza (kopia bryły pudła) zmniejszona o ok. 5 cm na ścianę i suficie (skalowanie względem środka
+  i podłogi – bez szczelin na krawędziach). Na wspólnej powierzchni z dachem mapa cieni nie odróżniała sufitu od
+  dachu: cień dachu nie padał, słońce częściowo przenikało, na styku z pudłem migotały jasne prześwity.
+- Pozostaje: pasy i plamy na suficie z wypalania widoczności nieba (32 promienie na wierzchołek, duże trójkąty).
+
+## 0.59.13 – 8 grudnia 2026
+
+### Poprawka: przechodnie ponad pojemność siatki (`js/3d/street-life.js` `drawStreetPeds`)
+- Liczba rysowanych przechodniów nie była ograniczona pojemnością siatek (ceil(70 × 1,5) + 5 = 110); wysiadający
+  z autobusów dokładali osoby ponad nią. `count` ponad bufor – WebGPU odrzucał całe przebiegi rysowania
+  („Instance range … requires a larger buffer”, Draw(5622 | 11592, 113–125)); setMatrixAt ponad tablicę – bez efektu.
+- Teraz rysowanych najwyżej tylu, ile mieści siatka (nadmiarowi – niewidoczni do zwolnienia miejsca).
+
 ## 0.59.12 – 8 grudnia 2026
 
 Kabina – krok 6 z PLAN-TLUCZEN-KABINA.md, wersja minimalna (tylko WebGPU; WebGL bez zmian).

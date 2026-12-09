@@ -840,20 +840,34 @@ import * as THREE from 'three';
 	GEO.sleeper = shared((() => {
 		const XS = [-0.5, -0.36, -0.2, 0, 0.2, 0.36, 0.5], WS = [1, 1, 0.8, 0.74, 0.8, 1, 1];
 		const pos = [], quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-		const sec = (k) => { const x = XS[k], w = WS[k] * 0.5; return { bl: [x, -0.5, -w], br: [x, -0.5, w], tl: [x, 0.5, -w * 0.78], tr: [x, 0.5, w * 0.78] }; };
+		// przekrój: spód, bok, faza (ok. 1,5 cm), wierzch – obwód w jednym kierunku, ściany między przekrojami jedną pętlą
+		const CY = 0.075, CZ = 0.06;
+		const sec = (k) => {
+			const x = XS[k], w = WS[k] * 0.5, t = w * 0.78, sz = t + (w - t) * CY; // bok na wysokości początku fazy
+			return [[x, -0.5, -w], [x, -0.5, w], [x, 0.5 - CY, sz], [x, 0.5, t - CZ], [x, 0.5, -t + CZ], [x, 0.5 - CY, -sz]];
+		};
 		for (let k = 0; k + 1 < XS.length; k++) {
 			const A = sec(k), B = sec(k + 1);
-			quad(A.tl, A.tr, B.tr, B.tl); // wierzch
-			quad(A.br, B.br, B.tr, A.tr);
-			quad(A.bl, A.tl, B.tl, B.bl);
-			quad(A.bl, B.bl, B.br, A.br);
+			for (let i = 0; i < A.length; i++) { const j = (i + 1) % A.length; quad(A[i], B[i], B[j], A[j]); }
 		}
 		for (const [k, sg] of [[0, -1], [XS.length - 1, 1]]) {
 			const A = sec(k);
-			if (sg < 0) quad(A.bl, A.br, A.tr, A.tl); else quad(A.bl, A.tl, A.tr, A.br);
+			for (let i = 1; i + 1 < A.length; i++) pos.push(...A[0], ...(sg < 0 ? A[i] : A[i + 1]), ...(sg < 0 ? A[i + 1] : A[i]));
 		}
 		const g = new T.BufferGeometry();
 		g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+		g.computeVertexNormals();
+		return g;
+	})());
+
+	/* Kamień tłucznia (jednostkowy, promień ok. 0,5 – skalowany ok. 5 cm): dwudziestościan z wierzchołkami odsuniętymi
+	   o hasz położenia (wspólne wierzchołki ścian przesuwane tak samo – bez szpar), spłaszczony; 20 trójkątów, płaskie ściany */
+	GEO.stone = shared((() => {
+		const g = new T.IcosahedronGeometry(0.5, 0), p = g.attributes.position;
+		for (let i = 0; i < p.count; i++) {
+			const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.75 + 0.5 * hash(Math.round(x * 97) + Math.round(y * 89) * 7.3 + Math.round(z * 83) * 13.1);
+			p.setXYZ(i, x * k, y * k * 0.65, z * k);
+		}
 		g.computeVertexNormals();
 		return g;
 	})());

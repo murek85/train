@@ -38,14 +38,21 @@ w 0.59.5 widać to mocniej), brak zużycia, krawędzie ostre, szyby idealnie czy
    mieszany z wzorem proceduralnym (z bliska skan, dalej wzór – bez powtarzania kafla).
    ✅ częściowo (0.59.6) Kolor bez skanu: granit/bazalt w `gravelPattern`, odbarwienie, mniejsze kamienie z cieniem
    po bokach. Skan CC0 – nie pobrany (do decyzji).
+   ✅ (0.59.16) Olej między szynami na stacjach, odcinki nowszego i starszego tłucznia (kolory wierzchołków).
+   ✅ (0.59.17) Skan CC0 `ground/ballast` (ambientCG Rocks006) do 12 m, przejście we wzór do 30 m.
 3. **Kamienie na brzegach.** Instancje drobnych kamieni (bryły ok. 12–20 trójkątów, 3–4 odmiany) wzdłuż krawędzi korony
    i stopy skarpy (nieregularny brzeg zamiast linii), kilka na końcach podkładów i między nimi przy szynach; `fine`, do
    ok. 60 m, w siatce instancji kawałka.
+   ✅ częściowo (0.59.21) Tor pociągu: końce podkładów, przy szynach, krawędź korony. Brak: tory z mapy, stopa skarpy.
 4. **Podkłady z historią.** Fazowane krawędzie (`GEO.sleeper`), podkładki pod szyną (guma), rdzawe zacieki od
    przytwierdzeń, ciemniejszy dół zabrudzony od tłucznia, odpryski na krawędziach; zmienność na egzemplarz z hasza
    (odcień, wiek, brud) – bez nowych obiektów. Drewniane: tekstura drewna z pęknięciami i kreozotem (zestaw CC0).
+   ✅ częściowo (0.59.18) Wiek z hasza, rdza i zacieki przy przytwierdzeniach, kurz nad tłuczniem, podkładki (`SLEEPER`).
+   ✅ (0.59.19) Fazowania (`GEO.sleeper`) i odpryski. Brak: tekstury drewnianych.
 5. **Szyny z bliska.** Bok główki i szyjki z teksturą rdzy (zestaw `train/rust`), na główce wytarta, błyszcząca wstęga
    o zmiennej szerokości i ciemniejsze plamy (jest – dopracować szerokość i odbicie nieba); styki i spawy.
+   ✅ częściowo (0.59.20) Wstęga, nalot, plamy, spawy (`railHooks`), rdza plamami na bokach (`railSideHooks`).
+   Brak: tekstury `train/rust`, odbicia nieba, styków poza istniejącymi łubkami.
 
 ## Kroki – kabina
 
@@ -55,8 +62,8 @@ w 0.59.5 widać to mocniej), brak zużycia, krawędzie ostre, szyby idealnie czy
    ✅ częściowo (0.59.12) Widoczność nieba wypalona (`aWear.y`), światło wypełniające × 0,4. Bez odbicia od blatu.
    Wnioski: wnętrze oświetla głównie punktowe światło wypełniające (`cab.fill`) – trzeba je zastąpić światłem
    z widoczności nieba; sufit to ta sama powierzchnia co dach, więc cień dachu na nim nie działa (słońce przenika) –
-   osobna płaszczyzna sufitu albo przesunięcie w cieniu; plamy na suficie – więcej promieni albo gęstsza siatka.
-7. **Ekspozycja kabina / świat.** Jak w aparacie: wnętrze ciemniejsze, widok przez szybę jasny (dziś ekspozycja wnętrza
+   ✅ 0.59.14 – powłoka zmniejszona o ok. 5 cm; plamy na suficie – więcej promieni albo gęstsza siatka.
+7. **Ekspozycja kabina / świat.** ✅ 0.59.15 (mnożnik wnętrza `uCabExp`: dzień 0,6, noc 1). Jak w aparacie: wnętrze ciemniejsze, widok przez szybę jasny (dziś ekspozycja wnętrza
    ciągnie obraz do jednego poziomu). Stała różnica ekspozycji wnętrza i świata za szybą, łagodnie zmieniana z porą dnia
    (`scene.js` – kabina, `grade`).
 8. **Zużycie materiałów.** Maska krawędzi z geometrii (zaokrąglone bryły – krawędź znana) i okluzji: przetarty lakier na

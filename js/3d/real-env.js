@@ -5533,7 +5533,7 @@ import * as THREE from 'three';
 			inst.receiveShadow = true;
 			group.add(inst);
 		};
-		sl(sleepers, M.sleeper, new T.Vector3(2.6, 0.2, 0.26), NS.util.GEO.sleeper);
+		sl(sleepers, M.sleeperT, new T.Vector3(2.6, 0.2, 0.26), NS.util.GEO.sleeper);
 		sl(woodSl, EM.sleeperWood, new T.Vector3(2.6, 0.16, 0.25)); // bocznice: podkłady drewniane
 		/* przytwierdzenia (drobny detal – userData.fine, z daleka niewidoczne): na betonowych – sprężyste jak przy torze
 		   pociągu (po obu stronach stopki, łapką do szyny), na drewnianych – podkładki pod szynami */
@@ -5556,6 +5556,32 @@ import * as THREE from 'three';
 		};
 		fix(sleepers, GEO.railClip, M.clip, [-0.86, -0.64, 0.64, 0.86], -0.135, new T.Vector3(1, 1, 1));
 		fix(woodSl, GEO.box, M.railSide, [-0.75, 0.75], -0.195, new T.Vector3(0.34, 0.025, 0.2));
+		/* luźne kamienie (GEO.stone, jak przy torze pociągu – world.js): przy końcach podkładów, między podkładami przy
+		   szynach i na krawędzi korony (1,6 m); wysokość z profilu podsypki torów z mapy (wyżej: quadStrip bal) */
+		const balY = (o) => { const a = Math.abs(o); return a < 0.95 ? -0.21 : a < 1.6 ? -0.21 - (a - 0.95) * 0.154 : -0.31 - (a - 1.6) * 1.07; };
+		const stones = [];
+		for (const [s, d, ang, dz] of [...sleepers, ...woodSl]) {
+			const hh = (k) => hash(s * 3.17 + d * 0.71 + k * 1.91);
+			for (const sg of [-1, 1]) {
+				if (hh(sg + 2) < 0.7) stones.push([s, d, ang, dz, sg * (1.33 + hh(sg + 4) * 0.22), (hh(sg + 3) - 0.5) * 0.3]); // koniec podkładu
+				if (hh(sg + 5) < 0.35) stones.push([s, d, ang, dz, sg * (0.75 + (hh(sg + 7) < 0.5 ? -1 : 1) * (0.12 + hh(sg + 8) * 0.15)), 0.32 + (hh(sg + 6) - 0.5) * 0.12]); // przy szynie
+				if (hh(sg + 9) < 0.75) stones.push([s, d, ang, dz, sg * (1.6 + (hh(sg + 19) - 0.6) * 0.3), (hh(sg + 14) - 0.5) * 0.5]); // krawędź korony
+			}
+		}
+		if (stones.length) {
+			const inst = new T.InstancedMesh(GEO.stone, M.stone, stones.length), m4 = new T.Matrix4(), qt = new T.Quaternion(), p3 = new T.Vector3(), sc = new T.Vector3(), eu = new T.Euler(), shade = new T.Color();
+			stones.forEach(([s, d, ang, dz, off, al], i) => {
+				R.sidePoint(r, s, d, tp);
+				const H = tp.heading + ang, cx = Math.cos(H), cz = Math.sin(H), h = hash(s * 7.7 + off * 3.3), z = 0.05 + h * 0.05;
+				qt.setFromEuler(eu.set(h * 0.6 - 0.3, h * 40, hash(s + off) * 0.6 - 0.3));
+				p3.set(tp.x + cx * off - cz * al, tp.y + balY(off) - (dz || 0) + z * 0.15, tp.z + cz * off + cx * al);
+				inst.setMatrixAt(i, m4.compose(p3, qt, sc.set(z * (0.8 + hash(off * 9.1) * 0.5), z, z * (0.8 + hash(s * 5.3) * 0.5))));
+				inst.setColorAt(i, shade.setScalar(0.85 + hash(s * 13.1 + off) * 0.3));
+			});
+			inst.receiveShadow = true;
+			inst.userData.fine = true;
+			group.add(inst);
+		}
 		if (troughs.length) {
 			const im = new T.InstancedMesh(GEO.box, M.trough, troughs.length), m4 = new T.Matrix4(), qt = new T.Quaternion(), p3 = new T.Vector3(), upV = new T.Vector3(0, 1, 0), scT = new T.Vector3(0.36, 0.14, 0.97);
 			troughs.forEach(([s, d, ang, dz], i) => {
